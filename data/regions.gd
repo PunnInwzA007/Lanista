@@ -52,6 +52,57 @@ const APPEARANCE := {
 	"hair_style": HAIR_STYLES,
 }
 
+const PERSONAL_INFO := {
+	"rome": {
+		"ages": [18, 34],
+		"origins": ["The Subura", "Ostia docks", "Campania vineyard", "The Aventine"],
+		"backgrounds": ["Former legionnaire", "Runaway slave", "Butcher's apprentice", "Debt-bound brawler"],
+		"temperaments": ["Stoic", "Proud", "Methodical", "Hot-blooded"],
+		"quirks": ["Drills before dawn", "Counts under his breath", "Shares bread with the newest recruit"],
+		"notes": ["Wants to buy a family name.", "Keeps a cracked legion token.", "Distrusts easy victories."],
+	},
+	"britain": {
+		"ages": [17, 31],
+		"origins": ["The misted fenlands", "A hillfort on the chalk", "The northern moors", "A river settlement"],
+		"backgrounds": ["Tribal champion", "Hound keeper", "Charcoal burner", "Oath-sworn shieldbearer"],
+		"temperaments": ["Stubborn", "Watchful", "Wry", "Storm-hearted"],
+		"quirks": ["Paints blue lines before battle", "Sings old songs when nervous", "Refuses to show pain"],
+		"notes": ["Homesick for the rain.", "Swore an oath to a fallen chief.", "Trusts actions, not words."],
+	},
+	"siam": {
+		"ages": [16, 29],
+		"origins": ["The Ayutthaya canals", "A river market", "The golden plains", "A mountain village"],
+		"backgrounds": ["Temple fighter", "Boat guard", "Rice farmer", "Traveling performer"],
+		"temperaments": ["Patient", "Precise", "Quietly proud", "Playful"],
+		"quirks": ["Wraps hands with bright cloth", "Feints left before every bout", "Never wastes a step"],
+		"notes": ["Sends coin home when possible.", "Studies every opponent's feet.", "Believes patience wins wars."],
+	},
+	"africa": {
+		"ages": [18, 35],
+		"origins": ["The Nubian reach", "An Aksumite caravan", "The southern grasslands", "A river kingdom"],
+		"backgrounds": ["Palace guard", "Elephant handler", "Salt trader", "Village champion"],
+		"temperaments": ["Enduring", "Fearless", "Warm", "Unshaken"],
+		"quirks": ["Braids a bead into each victory", "Never takes the first step back", "Laughs at the crowd"],
+		"notes": ["Carries a carved family token.", "Fights for a younger sibling.", "Values the camp's shared meals."],
+	},
+	"germania": {
+		"ages": [17, 33],
+		"origins": ["The black forest", "A Rhine marsh", "A hilltop hall", "The frozen north road"],
+		"backgrounds": ["War-band raider", "Hunter", "Smith's apprentice", "Fen scout"],
+		"temperaments": ["Ferocious", "Defiant", "Blunt", "Restless"],
+		"quirks": ["Marks each scar with ash", "Howls before the gate opens", "Tests every blade's balance"],
+		"notes": ["Has no interest in subtle politics.", "Trades tales for strong drink.", "Respects only courage."],
+	},
+	"middle_east": {
+		"ages": [18, 36],
+		"origins": ["A caravan road", "The old Persian quarter", "A desert oasis", "A hill city"],
+		"backgrounds": ["Caravan guard", "Street duelist", "Disgraced officer", "Temple attendant"],
+		"temperaments": ["Cunning", "Swift", "Watchful", "Dry-humored"],
+		"quirks": ["Quotes old proverbs before a strike", "Keeps a set of loaded dice", "Reads the crowd like a map"],
+		"notes": ["Knows the value of every coin.", "Collects other fighters' tells.", "Plans three moves ahead."],
+	},
+}
+
 const REGIONS := {
 	"rome": {
 		"name": "Rome",
@@ -65,6 +116,10 @@ const REGIONS := {
 		"hair_style": ["short", "cropped", "wavy"],
 		"favored_traits": ["Disciplined", "Stoic", "Proud"],
 		"favored_roles": ["Iron Wall", "Viper"],
+		"perk": {
+			"name": "Disciplined Formation",
+			"text": "With at least 2 Romans standing: +5% hit, -5% incoming damage, and more reliable guard holds. Roman training injury risk is reduced by 30%.",
+		},
 	},
 	"britain": {
 		"name": "Britain",
@@ -143,6 +198,17 @@ static func get_region(region_id: String) -> Dictionary:
 static func region_name(region_id: String) -> String:
 	var data := get_region(region_id)
 	return str(data.get("name", region_id.capitalize()))
+
+
+static func get_personal(region_id: String) -> Dictionary:
+	var data: Dictionary = PERSONAL_INFO.get(region_id, {})
+	return data
+
+
+static func region_perk(region_id: String) -> Dictionary:
+	var data := get_region(region_id)
+	var perk: Dictionary = data.get("perk", {})
+	return perk
 
 
 static func appearance_entry(category: String, key: String) -> Dictionary:

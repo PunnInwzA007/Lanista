@@ -200,10 +200,16 @@ func train(gladiator, stat_id: String) -> Dictionary:
 		gain += 1
 	gladiator.stats[stat_id] = clampi(gladiator.get_stat(stat_id) + gain, 20, 95)
 	gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") + 1, 20, 95)
-	gladiator.fatigue = clampi(gladiator.fatigue + 14, 0, 100)
+	var roman := str(gladiator.region) == "rome"
+	gladiator.fatigue = clampi(gladiator.fatigue + (10 if roman else 14), 0, 100)
 	gladiator.add_history("Trained %s (+%d)." % [stat_id.to_upper(), gain])
-	var result := {"ok": true, "gain": gain, "injured": false, "message": "%s gains +%d %s." % [str(gladiator.name), gain, stat_id.to_upper()]}
+	var result := {"ok": true, "gain": gain, "injured": false, "message": "%s gains +%d %s.%s" % [
+		str(gladiator.name), gain, stat_id.to_upper(),
+		" Rome's discipline eases the strain." if roman else "",
+	]}
 	var injury_risk := clampf(0.06 + gladiator.fatigue * 0.002 + (100 - gladiator.get_stat("vit")) * 0.001, 0.02, 0.35)
+	if roman:
+		injury_risk *= 0.7
 	if _rng.randf() < injury_risk:
 		var injury := str(INJURY_POOL[_rng.randi_range(0, INJURY_POOL.size() - 1)])
 		gladiator.add_injury(injury, _rng.randi_range(2, 5))
@@ -215,6 +221,23 @@ func train(gladiator, stat_id: String) -> Dictionary:
 	_log(str(result["message"]))
 	state_changed.emit()
 	return result
+
+
+func spend_upgrade_point(gladiator, stat_id: String) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the camp."}
+	if not stat_id in TRAINING_STATS:
+		return {"ok": false, "message": "Unknown upgrade path."}
+	if gladiator.upgrade_points <= 0:
+		return {"ok": false, "message": "No unspent upgrade points."}
+	gladiator.upgrade_points -= 1
+	gladiator.stats[stat_id] = clampi(gladiator.get_stat(stat_id) + 1, 20, 95)
+	gladiator.add_history("Spent an upgrade point on %s." % stat_id.to_upper())
+	_log("%s spends an upgrade point on %s." % [str(gladiator.name), stat_id.to_upper()])
+	state_changed.emit()
+	return {"ok": true, "message": "%s upgrades %s. %d point(s) remain." % [
+		str(gladiator.name), stat_id.to_upper(), gladiator.upgrade_points
+	]}
 
 
 func rest(gladiator) -> Dictionary:
@@ -553,6 +576,10 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		fighter.fights += 1
 		fighter.kills += int(entry.get("kills", 0))
 		fighter.fatigue = clampi(fighter.fatigue + 12 + int(entry.get("damage", 0)) / 12, 0, 100)
+		var exp_gain := 20 + int(int(entry.get("damage", 0)) / 8) + int(entry.get("hits", 0)) * 2 + int(entry.get("kills", 0)) * 30 + (15 if won else 5)
+		var points_gained: int = fighter.gain_exp(exp_gain)
+		if points_gained > 0:
+			_log("%s earned %d EXP and %d upgrade point(s)." % [str(fighter.name), exp_gain, points_gained])
 		if won:
 			fighter.wins += 1
 			fighter.stats["mor"] = clampi(fighter.get_stat("mor") + 3, 5, 95)

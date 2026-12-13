@@ -43,6 +43,9 @@ func _validate_region_catalogs() -> void:
 		var favored_traits: Array = data.get("favored_traits", [])
 		for gladiator in batch:
 			_expect(gladiator.region == region_id, "region lock: " + region_id)
+			_expect(gladiator.age >= 16 and gladiator.age <= 40, "age generated")
+			for info_key in ["origin", "background", "temperament", "quirk", "note"]:
+				_expect(not str(gladiator.personal_info.get(info_key, "")).is_empty(), "personal info " + info_key)
 			_expect(gladiator.name in data["name_pool"], "name from %s pool: %s" % [region_id, gladiator.name])
 			_expect(not seen_names.has(gladiator.name), "unique name in batch: " + gladiator.name)
 			seen_names.append(gladiator.name)

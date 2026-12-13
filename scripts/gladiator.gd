@@ -10,12 +10,16 @@ const STAT_KEYS := ["str", "agi", "vit", "skl", "mor"]
 @export var id: String = ""
 @export var name: String = ""
 @export var region: String = ""
+@export var age: int = 0
+@export var personal_info: Dictionary = {}
 @export var appearance: Dictionary = {}
 @export var role: String = "Viper"
 @export var stats: Dictionary = {}
 @export var traits: Array[String] = []
 @export var scars: Array[String] = []
 @export var history: Array[String] = []
+@export var exp: int = 0
+@export var upgrade_points: int = 0
 @export var fatigue: int = 0
 @export var injuries: Array[String] = []
 @export var injury_days: int = 0
@@ -57,3 +61,29 @@ func stat_total() -> int:
 
 func has_trait(trait_name: String) -> bool:
 	return traits.has(trait_name)
+
+
+func gain_exp(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	exp += amount
+	var points_gained := 0
+	while exp >= 100:
+		exp -= 100
+		upgrade_points += 1
+		points_gained += 1
+	if points_gained > 0:
+		add_history("Earned %d upgrade point(s)." % points_gained)
+	return points_gained
+
+
+func personal_line() -> String:
+	var origin := str(personal_info.get("origin", "Unknown origin"))
+	var background := str(personal_info.get("background", "Unknown past"))
+	return "%s, age %d — %s. Formerly %s." % [origin, age, str(personal_info.get("temperament", "Steady")), background.to_lower()]
+
+
+func region_perk_text() -> String:
+	if region == "rome":
+		return "DISCIPLINED FORMATION — Rome: +5% hit and -5% incoming damage while at least 2 Romans stand. Training injury risk -30%."
+	return ""

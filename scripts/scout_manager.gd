@@ -63,6 +63,16 @@ func scout(count: int = DEFAULT_RECRUIT_COUNT) -> Array[Gladiator]:
 		gladiator.id = _make_id()
 		gladiator.name = str(names.pop_back()) if not names.is_empty() else "Recruit %s" % gladiator.id
 		gladiator.region = selected_region
+		var personal: Dictionary = RegionsData.get_personal(selected_region)
+		var ages: Array = personal.get("ages", [18, 34])
+		gladiator.age = _rng.randi_range(int(ages[0]), int(ages[1]))
+		gladiator.personal_info = {
+			"origin": _pick(personal.get("origins", [])),
+			"background": _pick(personal.get("backgrounds", [])),
+			"temperament": _pick(personal.get("temperaments", [])),
+			"quirk": _pick(personal.get("quirks", [])),
+			"note": _pick(personal.get("notes", [])),
+		}
 		gladiator.appearance = {
 			"skin": _pick(data.get("skin", [])),
 			"hair_color": _pick(data.get("hair_color", [])),
@@ -76,7 +86,7 @@ func scout(count: int = DEFAULT_RECRUIT_COUNT) -> Array[Gladiator]:
 		recruits.append(gladiator)
 
 	recruits_changed.emit()
-	return recruits
+	return recruits.duplicate()
 
 
 func recruit(gladiator: Gladiator) -> bool:

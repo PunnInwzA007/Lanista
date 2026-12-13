@@ -28,6 +28,7 @@ var _day_label: Label
 var _record_label: Label
 var _roster_count_label: Label
 var _upkeep_label: Label
+var _upgrade_popup: PopupPanel
 
 
 func _ready() -> void:
@@ -258,12 +259,18 @@ func _build_scout_column() -> Control:
 	group.allow_unpress = false
 	for region_id in RegionsData.REGION_ORDER:
 		var button := Button.new()
+		var region_data := RegionsData.get_region(region_id)
+		var perk: Dictionary = region_data.get("perk", {})
 		button.text = RegionsData.region_name(region_id)
 		button.toggle_mode = true
 		button.button_group = group
 		button.custom_minimum_size = Vector2(0, 30)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = str(RegionsData.get_region(region_id).get("blurb", "")) + "\nFavored roles: " + UI.join_strings(RegionsData.get_region(region_id).get("favored_roles", []), " / ")
+		button.tooltip_text = "%s\nFavored roles: %s\n%s" % [
+			str(region_data.get("blurb", "")),
+			UI.join_strings(region_data.get("favored_roles", []), " / "),
+			str(perk.get("text", "No regional perk.")),
+		]
 		button.focus_mode = Control.FOCUS_ALL
 		UI.style_region_button(button)
 		button.pressed.connect(_on_region_pressed.bind(region_id))
@@ -340,8 +347,9 @@ func _refresh_roster() -> void:
 	for fighter in roster:
 		var in_lineup: bool = _camp.lineup.has(str(fighter.id))
 		var button := Button.new()
-		button.text = "%s\n%s  /  %s  /  TOTAL %d" % [
+		button.text = "%s, %d\n%s  /  %s  /  TOTAL %d" % [
 			str(fighter.name),
+			fighter.age,
 			str(fighter.role),
 			"LINEUP" if in_lineup else ("INJURED" if not fighter.is_available() else "READY"),
 			fighter.stat_total(),
@@ -368,18 +376,38 @@ func _refresh_detail() -> void:
 		_detail_body.add_child(UI.label("Select a fighter.", 12, UI.MUTED))
 		return
 	var header := HBoxContainer.new()
-	var name_label := UI.label(str(fighter.name), 18, UI.TEXT)
+	var name_label := UI.label("%s, %d" % [str(fighter.name), fighter.age], 18, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(name_label)
 	var role_tag := UI.label(str(fighter.role).to_upper(), 9, UI.role_color(str(fighter.role)))
 	role_tag.tooltip_text = Tips.role(str(fighter.role))
 	header.add_child(role_tag)
+	if fighter.upgrade_points > 0:
+		var upgrade_button := Button.new()
+		upgrade_button.text = "UP +%d" % fighter.upgrade_points
+		upgrade_button.tooltip_text = "Spend unspent EXP upgrade points manually on any stat."
+		upgrade_button.custom_minimum_size = Vector2(54, 24)
+		upgrade_button.focus_mode = Control.FOCUS_ALL
+		upgrade_button.pressed.connect(_open_upgrade_popup.bind(fighter))
+		UI.style_secondary_button(upgrade_button)
+		upgrade_button.add_theme_font_size_override("font_size", 8)
+		upgrade_button.add_theme_color_override("font_color", UI.GOLD)
+		header.add_child(upgrade_button)
 	_detail_body.add_child(header)
-	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d" % [
+	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d  /  EXP %d/100  /  PTS %d" % [
 		RegionsData.region_name(str(fighter.region)),
 		"INJURED %dD" % fighter.injury_days if fighter.injury_days > 0 else "READY",
 		fighter.fatigue,
+		fighter.exp,
+		fighter.upgrade_points,
 	], 9, UI.MUTED))
+	var personal := UI.label(fighter.personal_line() + "  /  " + str(fighter.personal_info.get("quirk", "")), 9, UI.DIM)
+	personal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_body.add_child(personal)
+	if str(fighter.region) == "rome":
+		var perk := UI.label(fighter.region_perk_text(), 9, UI.GOLD)
+		perk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_detail_body.add_child(perk)
 
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", 4)
@@ -657,7 +685,7 @@ func _make_scout_card(fighter) -> Control:
 	pad.add_child(box)
 	card.add_child(pad)
 	var top := HBoxContainer.new()
-	var name_label := UI.label(str(fighter.name), 14, UI.TEXT)
+	var name_label := UI.label("%s, %d" % [str(fighter.name), fighter.age], 14, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
 	top.add_child(UI.label(str(fighter.role).to_upper(), 8, UI.role_color(str(fighter.role))))
@@ -668,6 +696,12 @@ func _make_scout_card(fighter) -> Control:
 		RegionsData.appearance_label("hair_color", str(fighter.appearance.get("hair_color", ""))),
 		RegionsData.appearance_label("hair_style", str(fighter.appearance.get("hair_style", ""))),
 	], 8, UI.MUTED))
+	var personal := UI.label("%s · %s" % [
+		str(fighter.personal_info.get("origin", "Unknown")),
+		str(fighter.personal_info.get("background", "Unknown past")),
+	], 8, UI.DIM)
+	personal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(personal)
 	box.add_child(UI.label("STR %d  AGI %d  VIT %d  SKL %d  MOR %d" % [
 		fighter.get_stat("str"), fighter.get_stat("agi"), fighter.get_stat("vit"),
 		fighter.get_stat("skl"), fighter.get_stat("mor"),
@@ -739,6 +773,45 @@ func _on_sign(fighter) -> void:
 func _on_train(fighter, stat_id: String) -> void:
 	var result: Dictionary = _camp.train(fighter, stat_id)
 	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+
+
+func _on_spend_upgrade_point(fighter, stat_id: String) -> void:
+	var result: Dictionary = _camp.spend_upgrade_point(fighter, stat_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	if _upgrade_popup != null:
+		_upgrade_popup.hide()
+
+
+func _open_upgrade_popup(fighter) -> void:
+	if _upgrade_popup != null:
+		_upgrade_popup.queue_free()
+	_upgrade_popup = PopupPanel.new()
+	_upgrade_popup.transparent_bg = false
+	add_child(_upgrade_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 10)
+	var pad := UI.padding(18, 16)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.add_child(UI.label("SPEND UPGRADE POINT", 13, UI.GOLD))
+	box.add_child(UI.label("%s, age %d — %d point(s) available" % [str(fighter.name), fighter.age, fighter.upgrade_points], 10, UI.MUTED))
+	for stat_id in ["str", "agi", "vit", "skl", "mor"]:
+		var choice := Button.new()
+		choice.text = "%s %d  ->  %d" % [str(stat_id).to_upper(), fighter.get_stat(stat_id), fighter.get_stat(stat_id) + 1]
+		choice.tooltip_text = Tips.stat(str(stat_id))
+		choice.custom_minimum_size = Vector2(300, 32)
+		choice.focus_mode = Control.FOCUS_ALL
+		choice.pressed.connect(_on_spend_upgrade_point.bind(fighter, str(stat_id)))
+		UI.style_secondary_button(choice)
+		box.add_child(choice)
+	var close := Button.new()
+	close.text = "CANCEL"
+	close.pressed.connect(_upgrade_popup.hide)
+	UI.style_secondary_button(close)
+	box.add_child(close)
+	pad.add_child(box)
+	panel.add_child(pad)
+	_upgrade_popup.add_child(panel)
+	_upgrade_popup.popup_centered(Vector2i(350, 300))
 
 
 func _on_rest(fighter) -> void:

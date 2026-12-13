@@ -66,6 +66,12 @@ func _run() -> void:
 	match_scene._begin_round()
 	_expect(match_scene._event_queue.size() > 1, "round events are queued for pacing")
 	_expect(match_scene._logged_events <= 2, "round events are not dumped at once")
+	var iron_guard := _find_button("Iron Guard")
+	_expect(iron_guard != null, "tactic plan button exists")
+	if iron_guard != null:
+		iron_guard.pressed.emit()
+		await process_frame
+		_expect(str(engine.player_tactic) == "iron_guard", "mid-match tactic switch")
 	var pace_button := _find_button_prefix("PACE")
 	_expect(pace_button != null, "pace toggle exists")
 	if pace_button != null:

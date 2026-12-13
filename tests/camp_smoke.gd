@@ -17,6 +17,8 @@ func _run() -> void:
 	camp.move_lineup(0, 1)
 	_check(camp.lineup[0] == second_id, "lineup reorder")
 	var fighter = camp.get_roster()[0]
+	_check(fighter.age >= 16, "age generated")
+	_check(not str(fighter.personal_info.get("origin", "")).is_empty(), "personal info generated")
 	var train_result: Dictionary = camp.train(fighter, "str")
 	_check(bool(train_result.get("ok", false)), "training")
 	var rest_result: Dictionary = camp.rest(fighter)
@@ -47,6 +49,18 @@ func _run() -> void:
 	_check(summary.has("message"), "match resolved")
 	_check(camp.match_history.size() == 1, "match history")
 	_check(camp.day == 2, "day advanced after match")
+	var exp_seen := false
+	for survivor in camp.get_roster():
+		if survivor.exp > 0 or survivor.upgrade_points > 0:
+			exp_seen = true
+			break
+	_check(exp_seen, "match EXP awarded")
+	var upgrade_target = camp.get_roster()[0]
+	upgrade_target.gain_exp(100)
+	var stat_before: int = upgrade_target.get_stat("agi")
+	var upgrade_result: Dictionary = camp.spend_upgrade_point(upgrade_target, "agi")
+	_check(bool(upgrade_result.get("ok", false)), "manual upgrade spends point")
+	_check(upgrade_target.get_stat("agi") == stat_before + 1, "manual upgrade raises chosen stat")
 	var camp2 = CampManagerScript.new(902)
 	camp2.seed_founding_roster()
 	var calendar_offers: Array = camp2.get_calendar_upcoming(3)

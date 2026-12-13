@@ -62,12 +62,18 @@ static func fighter(gladiator) -> String:
 	if gladiator == null:
 		return "No fighter selected."
 	var lines: Array[String] = [
-		"%s — %s" % [str(gladiator.name), str(gladiator.role)],
+		"%s — %s, age %d" % [str(gladiator.name), str(gladiator.role), gladiator.age],
 		role(str(gladiator.role)),
+		gladiator.personal_line(),
+		"Quirk: " + str(gladiator.personal_info.get("quirk", "None")),
 		_stat_line(gladiator.stats),
+		"EXP %d/100 / unspent upgrade points %d" % [gladiator.exp, gladiator.upgrade_points],
 		"Fatigue %d / Morale %d / Recovery %d day(s)" % [gladiator.fatigue, gladiator.get_stat("mor"), gladiator.injury_days],
 		"Condition: %s" % ("READY" if gladiator.is_available() else "UNAVAILABLE"),
 	]
+	var perk: String = str(gladiator.region_perk_text())
+	if not perk.is_empty():
+		lines.append(perk)
 	if not gladiator.injuries.is_empty():
 		lines.append("Injuries: " + ", ".join(PackedStringArray(gladiator.injuries)))
 	if not gladiator.traits.is_empty():
@@ -79,15 +85,21 @@ static func match_fighter(entry: Dictionary) -> String:
 	var role_name := str(entry.get("role", ""))
 	var stats: Dictionary = entry.get("stats", {})
 	var lines: Array[String] = [
-		"%s — %s" % [str(entry.get("name", "")), role_name],
+		"%s — %s, age %d" % [str(entry.get("name", "")), role_name, int(entry.get("age", 0))],
 		role(role_name),
 		position(str(entry.get("position", ""))),
 		_stat_line(stats),
 		"Current health: %d / %d" % [int(entry.get("hp", 0)), int(entry.get("max_hp", 0))],
 	]
+	var personal: Dictionary = entry.get("personal_info", {})
+	if not personal.is_empty():
+		lines.append("%s. Formerly %s." % [str(personal.get("origin", "Unknown")), str(personal.get("background", "unknown")).to_lower()])
+		lines.append("Temperament: %s / Quirk: %s" % [str(personal.get("temperament", "Steady")), str(personal.get("quirk", "None"))])
 	var traits: Array = entry.get("traits", [])
 	if not traits.is_empty():
 		lines.append("Traits: " + ", ".join(PackedStringArray(traits)))
+	if str(entry.get("region", "")) == "rome":
+		lines.append("DISCIPLINED FORMATION — +5% hit and -5% incoming with 2+ Romans standing.")
 	return "\n".join(PackedStringArray(lines))
 
 

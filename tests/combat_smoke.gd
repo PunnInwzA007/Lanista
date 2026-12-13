@@ -11,9 +11,9 @@ func _initialize() -> void:
 func _run() -> void:
 	var scout = ScoutManagerScript.new(77)
 	scout.select_region("rome")
-	var player: Array = scout.scout(4)
+	var player: Array = scout.scout(4).duplicate()
 	scout.select_region("germania")
-	var enemy: Array = scout.scout(4)
+	var enemy: Array = scout.scout(4).duplicate()
 	var engine = CombatEngineScript.new(123)
 	var ok: bool = engine.setup(player, enemy, "Rhine Wolves")
 	if not ok:
@@ -21,8 +21,24 @@ func _run() -> void:
 		quit(1)
 		return
 	engine.start()
+	var formation_logged := false
+	for event in engine.match_log:
+		if "disciplined formation" in str(event.get("text", "")).to_lower():
+			formation_logged = true
+	print("COMBAT CHECK: Rome regions=%s formation=%s logged=%s" % [
+		str(player.map(func(g): return g.region)),
+		engine._roman_formation("player"),
+		formation_logged,
+	])
+	if not formation_logged:
+		printerr("COMBAT CHECK: FAIL Rome formation not active")
+		quit(1)
+		return
+	engine.set_player_tactic("iron_guard")
 	var guard := 0
 	while not engine.is_finished and guard < 40:
+		if guard == 1:
+			engine.set_player_tactic("flank_blitz")
 		engine.advance_round()
 		guard += 1
 	if not engine.is_finished:
@@ -30,11 +46,12 @@ func _run() -> void:
 		quit(1)
 		return
 	var result: Dictionary = engine.result
-	print("COMBAT CHECK: outcome=%s rounds=%d intensity=%d dead=%d" % [
+	print("COMBAT CHECK: outcome=%s rounds=%d intensity=%d dead=%d tactic=%s" % [
 		result.get("outcome", "?"),
 		result.get("rounds", -1),
 		result.get("intensity", -1),
 		result.get("player_dead_ids", []).size(),
+		result.get("player_tactic", "?"),
 	])
 	var second = CombatEngineScript.new(321)
 	second.setup(player, enemy, "Test")

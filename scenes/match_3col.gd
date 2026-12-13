@@ -4,6 +4,7 @@ const CombatEngineScript := preload("res://scripts/combat_engine.gd")
 const MatchFxScript := preload("res://scripts/match_fx.gd")
 const UI := preload("res://scripts/ui_kit.gd")
 const Tips := preload("res://scripts/tooltips.gd")
+const Tactics := preload("res://scripts/tactics.gd")
 
 const CAMP_SCENE := "res://scenes/camp_screen.tscn"
 
@@ -26,6 +27,8 @@ var _stage_label: Label
 var _status_label: Label
 var _round_label: Label
 var _clock_label: Label
+var _tactic_buttons: Dictionary = {}
+var _tactic_status: Label
 var _player_cards: Dictionary = {}
 var _enemy_cards: Dictionary = {}
 var _logged_events: int = 0
@@ -265,6 +268,43 @@ func _build_center_column() -> Control:
 	clock_row.add_child(_clock_label)
 	body.add_child(clock_row)
 
+	var tactics_panel := UI.panel(UI.CARD_INNER, UI.BORDER, 7)
+	var tactics_pad := UI.padding(8, 5)
+	var tactics_box := VBoxContainer.new()
+	tactics_box.add_theme_constant_override("separation", 3)
+	tactics_pad.add_child(tactics_box)
+	tactics_panel.add_child(tactics_pad)
+	tactics_box.add_child(UI.label("TACTICS  /  CLICK ANYTIME TO CHANGE PLAN", 9, UI.GOLD))
+	var tactic_row := HBoxContainer.new()
+	tactic_row.add_theme_constant_override("separation", 4)
+	var tactic_group := ButtonGroup.new()
+	tactic_group.allow_unpress = false
+	for plan_id in Tactics.ORDER:
+		var plan: Dictionary = Tactics.get_plan(str(plan_id))
+		var tactic_button := Button.new()
+		tactic_button.text = str(plan.get("name", plan_id))
+		tactic_button.tooltip_text = "%s\n%s\n%s" % [
+			str(plan.get("name", "")),
+			str(plan.get("summary", "")),
+			str(plan.get("tradeoff", "")),
+		]
+		tactic_button.toggle_mode = true
+		tactic_button.button_group = tactic_group
+		tactic_button.custom_minimum_size = Vector2(0, 28)
+		tactic_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tactic_button.focus_mode = Control.FOCUS_ALL
+		tactic_button.set_pressed_no_signal(str(plan_id) == "balanced")
+		tactic_button.pressed.connect(_on_tactic_pressed.bind(str(plan_id)))
+		UI.style_region_button(tactic_button)
+		tactic_button.add_theme_font_size_override("font_size", 8)
+		tactic_row.add_child(tactic_button)
+		_tactic_buttons[str(plan_id)] = tactic_button
+	tactics_box.add_child(tactic_row)
+	_tactic_status = UI.label("PLAN: BALANCED — no bonuses or penalties.", 9, UI.MUTED)
+	_tactic_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactics_box.add_child(_tactic_status)
+	body.add_child(tactics_panel)
+
 	_banner = UI.panel(Color("#4b1111"), Color("#e04433"), 8, 2)
 	_banner.custom_minimum_size = Vector2(0, 82)
 	_banner.modulate.a = 0.0
@@ -289,7 +329,7 @@ func _build_center_column() -> Control:
 	_log.bbcode_enabled = true
 	_log.fit_content = false
 	_log.scroll_following = true
-	_log.custom_minimum_size = Vector2(0, 210)
+	_log.custom_minimum_size = Vector2(0, 180)
 	_log.add_theme_font_size_override("normal_font_size", 12)
 	_log.add_theme_color_override("default_color", UI.TEXT)
 	log_pad.add_child(_log)
@@ -340,7 +380,7 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	panel.add_child(padding)
 
 	var top := HBoxContainer.new()
-	var name_label := UI.label(str(entry.get("name", "")), 15, UI.TEXT)
+	var name_label := UI.label("%s, %d" % [str(entry.get("name", "")), int(entry.get("age", 0))], 15, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
 	var role_label := UI.label(str(entry.get("role", "")).to_upper(), 9, UI.role_color(str(entry.get("role", ""))))
@@ -409,6 +449,25 @@ func _on_pace_pressed() -> void:
 	_pace = 2.0 if _pace < 1.5 else 1.0
 	_pace_button.text = "PACE %dx" % int(_pace)
 	_status_label.text = "Presentation pace set to %dx." % int(_pace)
+
+
+func _on_tactic_pressed(plan_id: String) -> void:
+	if _engine == null or _resolved:
+		return
+	if not _engine.set_player_tactic(plan_id):
+		return
+	var plan: Dictionary = Tactics.get_plan(plan_id)
+	_tactic_status.text = "PLAN: %s — %s %s" % [
+		str(plan.get("name", "")).to_upper(),
+		str(plan.get("summary", "")),
+		str(plan.get("tradeoff", "")),
+	]
+	_status_label.text = "Tactics changed mid-match to %s." % str(plan.get("name", ""))
+	_log.append_text("[color=#%s][b]TACTICAL CHANGE — %s[/b]  %s[/color]\n" % [
+		UI.GOLD.to_html(false),
+		str(plan.get("name", "")).to_upper(),
+		str(plan.get("tradeoff", "")),
+	])
 
 
 func _fast_forward_match() -> void:
@@ -545,6 +604,8 @@ func _finish_match() -> void:
 	_event_queue.clear()
 	_surrender_button.disabled = true
 	_pace_button.disabled = true
+	for tactic_id in _tactic_buttons:
+		_tactic_buttons[tactic_id].disabled = true
 	_return_button.visible = true
 	_update_round_clock()
 	var summary: Dictionary = _camp.resolve_match(_engine.result)

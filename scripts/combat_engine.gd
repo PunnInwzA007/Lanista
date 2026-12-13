@@ -4,6 +4,7 @@ extends RefCounted
 ## 4v4 arena auto-battler. The UI advances one round at a time so Surrender
 ## can interrupt the fight. Every active fighter keeps non-zero hit/crit odds.
 
+const Tactics := preload("res://scripts/tactics.gd")
 const MAX_ROUNDS := 6
 const ROUND_SECONDS := 30.0
 const POSITIONS := ["Front", "Front", "Mid", "Back"]
@@ -55,6 +56,7 @@ var round_number: int = 0
 var is_finished: bool = false
 var surrender_used: bool = false
 var enemy_name: String = "Challengers"
+var player_tactic: String = "balanced"
 var result: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
@@ -82,6 +84,7 @@ func setup(player_gladiators: Array, enemy_gladiators: Array, opponent_name: Str
 	round_number = 0
 	intensity = 10.0
 	enemy_name = opponent_name
+	player_tactic = "balanced"
 	for index in 4:
 		if player_gladiators[index] == null or enemy_gladiators[index] == null:
 			return false
@@ -98,6 +101,23 @@ func start() -> void:
 		return
 	_push_event([], "The gate rises. Four enter the sand.", "system")
 	_push_event([], "%s versus %s." % [_team_label("player"), enemy_name], "system")
+	if _roman_formation("player"):
+		_push_event([], "Rome's disciplined formation locks shields: +5% hit and -5% incoming while two or more Romans stand.", "guard")
+
+
+func set_player_tactic(plan_id: String) -> bool:
+	if not Tactics.is_valid(plan_id):
+		return false
+	player_tactic = plan_id
+	return true
+
+
+func _player_plan() -> Dictionary:
+	return Tactics.get_plan(player_tactic)
+
+
+func _plan_value(key: String) -> float:
+	return float(_player_plan().get(key, 0.0))
 
 
 func advance_round() -> Array[Dictionary]:
@@ -190,6 +210,7 @@ func get_team_state(side: String) -> Array[Dictionary]:
 			"id": combatant.gladiator.id,
 			"name": combatant.gladiator.name,
 			"role": combatant.gladiator.role,
+			"region": combatant.gladiator.region,
 			"position": combatant.position,
 			"hp": maxi(combatant.hp, 0),
 			"max_hp": combatant.max_hp,
@@ -199,6 +220,8 @@ func get_team_state(side: String) -> Array[Dictionary]:
 			"bleed": combatant.bleed,
 			"stats": combatant.gladiator.stats.duplicate(),
 			"traits": combatant.gladiator.traits.duplicate(),
+			"age": combatant.gladiator.age,
+			"personal_info": combatant.gladiator.personal_info.duplicate(),
 		})
 	return state
 
@@ -212,7 +235,12 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 	var peak := _rng.randf() < _peak_chance(actor)
 	var peak_title := str(ROLE_PEAKS.get(role, "PEAK PLAY")) if peak else ""
 
-	if role == "Iron Wall" and not peak and _rng.randf() < _chance(0.24 + actor.gladiator.get_stat("mor") * 0.001):
+	var guard_chance: float = 0.24 + actor.gladiator.get_stat("mor") * 0.001
+	if actor.side == "player":
+		guard_chance += _plan_value("guard")
+	if _roman_formation(actor.side):
+		guard_chance += 0.05
+	if role == "Iron Wall" and not peak and _rng.randf() < _chance(guard_chance):
 		actor.guard = 1
 		intensity = clampf(intensity + 1.0, 0.0, 100.0)
 		_push_event(events, "%s plants a shield and weathers the storm." % _name_of(actor), "guard")
@@ -247,6 +275,10 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 			"Harrier":
 				damage += 6
 		peak_title = str(ROLE_PEAKS.get(role, "PEAK PLAY"))
+
+	if actor.side == "player" and _plan_value("bleed") > 0.0 and _rng.randf() < _plan_value("bleed"):
+		target.bleed = maxi(target.bleed, 4)
+		peak_title = peak_title if peak_title != "" else "DIRTY CUT"
 
 	var trait_title := _trait_peak(actor, peak or crit)
 	if trait_title != "":
@@ -322,6 +354,10 @@ func _choose_target(attacker):
 	var foes := _living(_opposing(attacker.side))
 	if foes.is_empty():
 		return null
+	if attacker.side == "player" and bool(_player_plan().get("flank", false)):
+		var flank := _filter_positions(foes, ["Back", "Mid"])
+		if not flank.is_empty():
+			return flank[_rng.randi_range(0, flank.size() - 1)]
 	var role := str(attacker.gladiator.role)
 	var pool: Array = []
 	match role:
@@ -371,6 +407,10 @@ func _hit_chance(attacker, target) -> float:
 	var base: float = 0.60
 	base += (attacker.gladiator.get_stat("skl") - target.gladiator.get_stat("agi")) * 0.005
 	base += attacker.gladiator.get_stat("mor") * 0.001
+	if attacker.side == "player":
+		base += _plan_value("hit")
+	if _roman_formation(attacker.side):
+		base += 0.05
 	match str(attacker.gladiator.role):
 		"Viper":
 			base += 0.06
@@ -388,6 +428,8 @@ func _hit_chance(attacker, target) -> float:
 
 func _crit_chance(attacker, chaos: float) -> float:
 	var base: float = 0.05 + attacker.gladiator.get_stat("skl") * 0.0018 + attacker.gladiator.get_stat("agi") * 0.0012
+	if attacker.side == "player":
+		base += _plan_value("crit")
 	if str(attacker.gladiator.role) == "Viper":
 		base += 0.06
 	if str(attacker.gladiator.role) == "Reaper":
@@ -397,6 +439,12 @@ func _crit_chance(attacker, chaos: float) -> float:
 
 func _roll_damage(attacker, target, peak: bool) -> int:
 	var base: float = 6.0 + attacker.gladiator.get_stat("str") * 0.17 + attacker.gladiator.get_stat("skl") * 0.07
+	if attacker.side == "player":
+		base *= 1.0 + _plan_value("damage")
+	if target.side == "player":
+		base *= 1.0 + _plan_value("incoming")
+	if _roman_formation(target.side):
+		base *= 0.95
 	match str(attacker.gladiator.role):
 		"Iron Wall":
 			base *= 0.78
@@ -492,6 +540,7 @@ func _finish(outcome: String, player_won: bool) -> void:
 		"intensity": get_intensity(),
 		"surrender": surrender_used,
 		"thumb": _thumb,
+		"player_tactic": player_tactic,
 		"enemy_name": enemy_name,
 		"player_dead_ids": player_dead,
 		"enemy_dead_ids": enemy_dead,
@@ -519,6 +568,8 @@ func _team_payload(team: Array) -> Array[Dictionary]:
 			"crits": combatant.crits,
 			"stats": combatant.gladiator.stats.duplicate(),
 			"traits": combatant.gladiator.traits.duplicate(),
+			"age": combatant.gladiator.age,
+			"personal_info": combatant.gladiator.personal_info.duplicate(),
 		})
 	return payload
 
@@ -559,6 +610,15 @@ func _living(side: String) -> Array:
 
 func _opposing(side: String) -> String:
 	return "enemy" if side == "player" else "player"
+
+
+func _roman_formation(side: String) -> bool:
+	var team: Array = player_team if side == "player" else enemy_team
+	var romans := 0
+	for combatant in team:
+		if combatant.is_active() and str(combatant.gladiator.region) == "rome":
+			romans += 1
+	return romans >= 2
 
 
 func _team_label(side: String) -> String:
