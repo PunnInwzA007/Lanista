@@ -92,7 +92,7 @@ func _build_ui() -> void:
 	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	footer.add_child(_status_label)
-	footer.add_child(UI.label("LANISTA  /  PHASE 2", 9, UI.DIM))
+	footer.add_child(UI.label("%s  /  LANISTA" % str(_camp.house_name).to_upper(), 9, UI.DIM))
 	page.add_child(footer)
 
 
@@ -102,8 +102,8 @@ func _build_header() -> Control:
 	var brand := VBoxContainer.new()
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.add_theme_constant_override("separation", 0)
-	brand.add_child(UI.label("LANISTA", 28, UI.GOLD))
-	brand.add_child(UI.label("LUDUS MANAGEMENT  /  CAMP & SCOUTING", 10, UI.MUTED))
+	brand.add_child(UI.label(str(_camp.house_name).to_upper(), 24, UI.GOLD))
+	brand.add_child(UI.label("LANISTA  /  LUDUS MANAGEMENT  /  CAMP & SCOUTING", 9, UI.MUTED))
 	header.add_child(brand)
 	var handbook := Button.new()
 	handbook.text = "HANDBOOK"
@@ -393,12 +393,18 @@ func _refresh_roster() -> void:
 	group.allow_unpress = false
 	for fighter in roster:
 		var in_lineup: bool = _camp.lineup.has(str(fighter.id))
+		var service := "LINEUP" if in_lineup else "RESERVE"
+		if fighter.injury_days > 0:
+			service = "INJURED %dD" % fighter.injury_days
+		elif fighter.is_fatigue_blocked():
+			service = "REST REQUIRED"
 		var button := Button.new()
-		button.text = "%s, %d\n%s  /  %s  /  TOTAL %d  /  %s" % [
+		button.text = "%s, %d\n%s  /  %s  /  %s  /  TOTAL %d  /  %s" % [
 			str(fighter.name),
 			fighter.age,
 			str(fighter.role),
-			"LINEUP" if in_lineup else ("INJURED" if not fighter.is_available() else "READY"),
+			service,
+			fighter.fatigue_badge(),
 			fighter.stat_total(),
 			fighter.star_text(),
 		]
@@ -411,7 +417,14 @@ func _refresh_roster() -> void:
 		button.set_pressed_no_signal(str(fighter.id) == _selected_id)
 		button.pressed.connect(_on_select_gladiator.bind(str(fighter.id)))
 		UI.style_region_button(button)
-		button.add_theme_font_size_override("font_size", 11)
+		button.add_theme_font_size_override("font_size", 10)
+		var state: String = fighter.fatigue_state()
+		if state == "Exhausted":
+			button.add_theme_color_override("font_color", UI.WARNING)
+			button.add_theme_color_override("font_pressed_color", UI.WARNING)
+		elif state == "Tired":
+			button.add_theme_color_override("font_color", UI.GOLD)
+			button.add_theme_color_override("font_pressed_color", UI.GOLD)
 		_roster_list.add_child(button)
 
 
@@ -445,13 +458,17 @@ func _refresh_detail() -> void:
 		upgrade_button.add_theme_color_override("font_color", UI.GOLD)
 		header.add_child(upgrade_button)
 	_detail_body.add_child(header)
-	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d  /  EXP %d/100  /  PTS %d" % [
+	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d (%s)  /  EXP %d/100  /  PTS %d" % [
 		RegionsData.region_name(str(fighter.region)),
 		"INJURED %dD" % fighter.injury_days if fighter.injury_days > 0 else "READY",
 		fighter.fatigue,
+		fighter.fatigue_badge(),
 		fighter.exp,
 		fighter.upgrade_points,
 	], 9, UI.MUTED))
+	var fatigue_note := UI.label(fighter.fatigue_penalty_text(), 9, UI.WARNING if fighter.fatigue_state() != "Fresh" else UI.SUCCESS)
+	fatigue_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_body.add_child(fatigue_note)
 	var personal := UI.label(fighter.personal_line() + "  /  " + str(fighter.personal_info.get("quirk", "")), 9, UI.DIM)
 	personal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_body.add_child(personal)
@@ -564,14 +581,16 @@ func _refresh_lineup() -> void:
 			fighter = _camp.find_gladiator(str(_camp.lineup[index]))
 		if fighter != null:
 			row.tooltip_text = Tips.fighter(fighter)
-			var condition := ""
+			var condition: String = "  /  " + fighter.fatigue_badge()
 			if fighter.injury_days > 0:
-				condition = "  /  INJURED %dD" % fighter.injury_days
-			elif fighter.fatigue >= 90:
-				condition = "  /  EXHAUSTED"
+				condition = "  /  INJURED %dD  /  %s" % [fighter.injury_days, fighter.fatigue_badge()]
+			elif fighter.is_fatigue_blocked():
+				condition = "  /  REST REQUIRED  /  %s" % fighter.fatigue_badge()
 			var label := UI.label("%s  /  %s%s" % [str(fighter.name), str(fighter.role), condition], 10, UI.TEXT)
-			if not condition.is_empty():
+			if fighter.fatigue_state() == "Exhausted" or fighter.injury_days > 0:
 				label.add_theme_color_override("font_color", UI.WARNING)
+			elif fighter.fatigue_state() == "Tired":
+				label.add_theme_color_override("font_color", UI.GOLD)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			hbox.add_child(label)
 			var up := Button.new()
@@ -1103,7 +1122,7 @@ func _open_handbook_popup() -> void:
 		["COMBAT", "x0 freezes the fight; x1/x2/x5/x10 set speed. The gold gauge is the round clock. Switch tactics mid-match. Surrender triggers a Thumb Up/Down roll weighted by intensity."],
 		["ARENA & CROWD", "Every bout has an arena condition. Hits, crits, and kills swing the crowd-favor bar; the favored side gains a small accuracy, crit, and damage edge. Crowd surges are announced in the log."],
 		["CIRCUIT", "Eight rival houses contest the arena circuit. Wins earn 3 points and move the standings; repeated bouts build rivalry. The CIRCUIT panel shows the table and your next fixture."],
-		["FIGHTERS", "Star rating = role-weighted stats plus lore. Every 100 EXP grants an unspent upgrade point for the stat of your choice. Injuries require recovery days; scars are permanent."],
+		["FIGHTERS", "Star rating = role-weighted stats plus lore. Every 100 EXP grants an unspent upgrade point for the stat of your choice. Fatigue is a rotation mechanic: Fresh fighters are clean; Tired and Exhausted fighters lose accuracy, evasion, and damage and face much higher injury risk. At 90+ fatigue, deployment is blocked until rest."],
 		["CAMP ECONOMY", "There is no daily upkeep. Gold is spent on signings, training, rest, and tournament entry; purses and downtime events bring it back. Scout reports expire after 3 days."],
 		["FACILITIES", "Permanent upgrades improve training gain, injury recovery, scout-report duration, and market fees. Open FACILITIES to spend gold on the ludus itself."],
 		["CALENDAR", "The calendar uses real dates starting December 2026. Inspect the month grid, enter today's bout, skip an offer, or advance the day for recovery and training."],

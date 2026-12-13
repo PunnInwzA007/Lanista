@@ -16,6 +16,31 @@ const FacilitiesData := preload("res://scripts/facilities.gd")
 
 const STARTING_GOLD := 500
 const STARTING_REPUTATION := 2
+const BUDGET_PRESETS := {
+	"scavenger": {"name": "Scavenger", "gold": 250, "blurb": "A lean purse and hungry fighters."},
+	"standard": {"name": "Standard", "gold": 500, "blurb": "Enough coin to train, sign, and recover."},
+	"patron": {"name": "Patron-Backed", "gold": 900, "blurb": "A wealthy patron opens the ludus doors."},
+}
+const TIER_PRESETS := {
+	"rookies": {
+		"name": "Rookies",
+		"stat_bonus": 0,
+		"age_bonus": 0,
+		"blurb": "Untested fighters with room to grow.",
+	},
+	"seasoned": {
+		"name": "Seasoned",
+		"stat_bonus": 9,
+		"age_bonus": 2,
+		"blurb": "Proven hands who know the sand.",
+	},
+	"veterans": {
+		"name": "Veterans",
+		"stat_bonus": 18,
+		"age_bonus": 4,
+		"blurb": "Hardened arena survivors with high stars.",
+	},
+}
 const TRAIN_COST := 25
 const REST_COST := 10
 const REPORT_DAYS := 3
@@ -78,6 +103,9 @@ var log_entries: Array[String] = []
 var tournament: Dictionary = {}
 var pending_match: Dictionary = {}
 var calendar: Array[Dictionary] = []
+var house_name: String = "Ludus Lanista"
+var starting_budget_id: String = "standard"
+var starting_tier: String = "rookies"
 var championships: int = 0
 var last_match_summary: Dictionary = {}
 var circuit: Dictionary = {"wins": 0, "losses": 0, "points": 0}
@@ -127,7 +155,7 @@ func circuit_record_text() -> String:
 func get_circuit_standings() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = [{
 		"id": "player",
-		"name": "YOUR LUDUS",
+		"name": house_name.to_upper(),
 		"played": int(circuit.get("wins", 0)) + int(circuit.get("losses", 0)),
 		"wins": int(circuit.get("wins", 0)),
 		"losses": int(circuit.get("losses", 0)),
@@ -208,27 +236,60 @@ func _simulate_background_circuit(exclude_house_id: String) -> void:
 			record["losses"] = int(record.get("losses", 0)) + 1
 
 
-func seed_founding_roster() -> void:
+func seed_founding_roster(count: int = 8, tier_id: String = "") -> void:
 	if not scout.roster.is_empty():
 		return
-	var regions := ["rome", "britain", "siam", "africa"]
-	var roles := ["Iron Wall", "Reaper", "Viper", "Harrier"]
-	for index in 4:
-		scout.select_region(str(regions[index]))
+	var resolved_tier := tier_id if not tier_id.is_empty() else starting_tier
+	if not TIER_PRESETS.has(resolved_tier):
+		resolved_tier = "rookies"
+	starting_tier = resolved_tier
+	var tier: Dictionary = TIER_PRESETS[resolved_tier]
+	var stat_bonus := int(tier.get("stat_bonus", 0))
+	var age_bonus := int(tier.get("age_bonus", 0))
+	var regions := ["rome", "britain", "siam", "africa", "germania", "middle_east", "rome", "britain"]
+	var roles := ["Iron Wall", "Reaper", "Viper", "Harrier", "Iron Wall", "Reaper", "Viper", "Harrier"]
+	count = clampi(count, 4, 8)
+	for index in count:
+		scout.select_region(str(regions[index % regions.size()]))
 		var batch: Array = scout.scout(1)
 		if batch.is_empty():
 			continue
 		var fighter = batch[0]
-		fighter.role = str(roles[index])
-		fighter.add_history("Founding gladiator of the ludus.")
+		fighter.role = str(roles[index % roles.size()])
+		fighter.age += age_bonus
+		for stat_id in GladiatorScript.STAT_KEYS:
+			fighter.stats[stat_id] = clampi(fighter.get_stat(stat_id) + stat_bonus, 20, 95)
+		fighter.add_history("Founding gladiator of %s." % house_name)
 		scout.roster.append(fighter)
-		lineup.append(str(fighter.id))
+		if index < 4:
+			lineup.append(str(fighter.id))
 	scout.clear_recruits()
 	scout.select_region("rome")
 	for fighter in scout.roster:
 		_assign_relationship(fighter)
-	_log("Four founding gladiators answer the lanista's call.")
+	_log("Eight founding gladiators answer %s's call." % house_name)
 	state_changed.emit()
+
+
+func start_campaign(custom_house_name: String, budget_id: String, tier_id: String) -> void:
+	house_name = _clean_house_name(custom_house_name)
+	starting_budget_id = budget_id if BUDGET_PRESETS.has(budget_id) else "standard"
+	starting_tier = tier_id if TIER_PRESETS.has(tier_id) else "rookies"
+	gold = int(BUDGET_PRESETS[starting_budget_id].get("gold", STARTING_GOLD))
+	seed_founding_roster(8, starting_tier)
+	_log("%s is founded. Treasury %d gold; %s squad of eight." % [
+		house_name,
+		gold,
+		str(TIER_PRESETS[starting_tier].get("name", "Rookie")),
+	])
+	state_changed.emit()
+
+
+func _clean_house_name(value: String) -> String:
+	var cleaned := value.strip_edges()
+	if cleaned.is_empty():
+		cleaned = "Ludus Lanista"
+	return cleaned.left(32)
 
 
 func get_roster() -> Array[Gladiator]:
@@ -346,7 +407,7 @@ func train(gladiator, stat_id: String) -> Dictionary:
 	gladiator.stats[stat_id] = clampi(gladiator.get_stat(stat_id) + gain, 20, 95)
 	gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") + 1, 20, 95)
 	var roman := str(gladiator.region) == "rome"
-	gladiator.fatigue = clampi(gladiator.fatigue + (10 if roman else 14), 0, 100)
+	gladiator.fatigue = clampi(gladiator.fatigue + (16 if roman else 20), 0, 100)
 	gladiator.add_history("Trained %s (+%d)." % [stat_id.to_upper(), gain])
 	var result := {"ok": true, "gain": gain, "injured": false, "message": "%s gains +%d %s.%s" % [
 		str(gladiator.name), gain, stat_id.to_upper(),
@@ -354,8 +415,10 @@ func train(gladiator, stat_id: String) -> Dictionary:
 	]}
 	var injury_risk := clampf(0.06 + gladiator.fatigue * 0.002 + (100 - gladiator.get_stat("vit")) * 0.001, 0.02, 0.35)
 	injury_risk *= 1.0 - facility_level("training_yard") * 0.08
+	injury_risk *= gladiator.fatigue_injury_multiplier()
 	if roman:
 		injury_risk *= 0.7
+	injury_risk = clampf(injury_risk, 0.02, 0.85)
 	if _rng.randf() < injury_risk:
 		var injury_roll := _roll_injury()
 		gladiator.add_injury(str(injury_roll.get("name", "Injury")), int(injury_roll.get("days", 2)))
@@ -395,7 +458,7 @@ func rest(gladiator) -> Dictionary:
 	if gold < REST_COST:
 		return {"ok": false, "message": "Rest costs %d gold." % REST_COST}
 	gold -= REST_COST
-	gladiator.fatigue = maxi(0, gladiator.fatigue - 45)
+	gladiator.fatigue = maxi(0, gladiator.fatigue - 55)
 	gladiator.injury_days = maxi(0, gladiator.injury_days - 1 - facility_level("infirmary"))
 	gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") + 2, 5, 95)
 	gladiator.add_history("Rested and recovered.")
@@ -410,7 +473,7 @@ func advance_day() -> Dictionary:
 	_mark_missed_events()
 	_ensure_calendar()
 	for fighter in scout.roster:
-		fighter.fatigue = maxi(0, fighter.fatigue - 4)
+		fighter.fatigue = maxi(0, fighter.fatigue - 6)
 		if fighter.injury_days > 0:
 			fighter.injury_days -= 1
 			if fighter.injury_days == 0:
@@ -897,7 +960,12 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 			continue
 		fighter.fights += 1
 		fighter.kills += int(entry.get("kills", 0))
-		fighter.fatigue = clampi(fighter.fatigue + 12 + int(entry.get("damage", 0)) / 12, 0, 100)
+		var fatigue_before: int = int(fighter.fatigue)
+		var match_fatigue := 30 + int(entry.get("damage", 0)) / 12
+		if fatigue_before >= GladiatorScript.FATIGUE_TIRED_AT:
+			match_fatigue += 8
+		fighter.fatigue = clampi(fighter.fatigue + match_fatigue, 0, 100)
+		fighter.stats["mor"] = clampi(fighter.get_stat("mor") - fighter.fatigue_morale_loss(), 5, 95)
 		var exp_gain := 20 + int(int(entry.get("damage", 0)) / 8) + int(entry.get("hits", 0)) * 2 + int(entry.get("kills", 0)) * 30 + (15 if won else 5)
 		var points_gained: int = fighter.gain_exp(exp_gain)
 		exp_report.append("%s +%d EXP" % [str(fighter.name), exp_gain])
@@ -921,7 +989,8 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 			scout.dismiss_gladiator(fighter)
 			continue
 		var hp_ratio := float(entry.get("hp", 0)) / maxf(float(entry.get("max_hp", 1)), 1.0)
-		if hp_ratio < 0.35 and _rng.randf() < 0.4:
+		var fatigue_threshold_bonus := 0.15 if fighter.fatigue >= GladiatorScript.FATIGUE_EXHAUSTED_AT else 0.0
+		if hp_ratio < 0.35 + fatigue_threshold_bonus and _rng.randf() < minf(0.9, 0.4 * fighter.fatigue_injury_multiplier()):
 			var injury_roll := _roll_injury()
 			var injury_name := str(injury_roll.get("name", "Injury"))
 			var injury_days := int(injury_roll.get("days", 2))

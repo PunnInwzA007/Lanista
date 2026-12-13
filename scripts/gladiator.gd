@@ -6,6 +6,9 @@ extends Resource
 
 const ROLES := ["Iron Wall", "Reaper", "Viper", "Harrier"]
 const STAT_KEYS := ["str", "agi", "vit", "skl", "mor"]
+const FATIGUE_TIRED_AT := 35
+const FATIGUE_EXHAUSTED_AT := 70
+const FATIGUE_BLOCK_AT := 90
 const STAR_WEIGHTS := {
 	"Iron Wall": {"str": 0.22, "agi": 0.08, "vit": 0.36, "skl": 0.16, "mor": 0.18},
 	"Reaper": {"str": 0.30, "agi": 0.16, "vit": 0.16, "skl": 0.24, "mor": 0.14},
@@ -50,7 +53,79 @@ func apply_full_name(given_name: String, family_name: String) -> void:
 
 
 func is_available() -> bool:
-	return alive and injury_days <= 0 and fatigue < 90
+	return alive and injury_days <= 0 and fatigue < FATIGUE_BLOCK_AT
+
+
+func is_fatigue_blocked() -> bool:
+	return fatigue >= FATIGUE_BLOCK_AT
+
+
+func fatigue_state() -> String:
+	if fatigue >= FATIGUE_EXHAUSTED_AT:
+		return "Exhausted"
+	if fatigue >= FATIGUE_TIRED_AT:
+		return "Tired"
+	return "Fresh"
+
+
+func fatigue_badge() -> String:
+	return fatigue_state().to_upper()
+
+
+func fatigue_accuracy_penalty() -> float:
+	match fatigue_state():
+		"Exhausted":
+			return 0.12
+		"Tired":
+			return 0.05
+	return 0.0
+
+
+func fatigue_evasion_penalty() -> float:
+	match fatigue_state():
+		"Exhausted":
+			return 0.08
+		"Tired":
+			return 0.03
+	return 0.0
+
+
+func fatigue_damage_multiplier() -> float:
+	match fatigue_state():
+		"Exhausted":
+			return 0.72
+		"Tired":
+			return 0.9
+	return 1.0
+
+
+func fatigue_injury_multiplier() -> float:
+	match fatigue_state():
+		"Exhausted":
+			return 2.5
+		"Tired":
+			return 1.55
+	return 1.0
+
+
+func fatigue_morale_loss() -> int:
+	match fatigue_state():
+		"Exhausted":
+			return 5
+		"Tired":
+			return 2
+	return 0
+
+
+func fatigue_penalty_text() -> String:
+	match fatigue_state():
+		"Exhausted":
+			if is_fatigue_blocked():
+				return "EXHAUSTED — deployment blocked. Rest or rotate before the next bout."
+			return "EXHAUSTED — -12% accuracy, -8% evasion, -28% damage, +150% injury risk."
+		"Tired":
+			return "TIRED — -5% accuracy, -3% evasion, -10% damage, +55% injury risk."
+	return "FRESH — no fatigue penalty."
 
 
 func add_injury(injury: String, recovery_days: int) -> void:

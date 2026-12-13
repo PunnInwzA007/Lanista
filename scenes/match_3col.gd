@@ -75,6 +75,7 @@ func _ready() -> void:
 	):
 		_build_fatal("The match could not be assembled.")
 		return
+	_engine.player_name = str(_camp.house_name)
 	_engine.crowd_favor = clampf((float(_camp.reputation) - 2.0) * 4.0, -12.0, 12.0)
 	_engine.start()
 	_build_ui(pending)
@@ -170,7 +171,7 @@ func _build_ui(pending: Dictionary) -> void:
 	header.add_theme_constant_override("separation", 14)
 	var brand := VBoxContainer.new()
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brand.add_child(UI.label("LANISTA  /  THE SAND", 25, UI.GOLD))
+	brand.add_child(UI.label("%s  /  THE SAND" % str(_camp.house_name).to_upper(), 22, UI.GOLD))
 	_stage_label = UI.label("%s  /  ROUND %d OF %d" % [
 		str(pending.get("tier_name", "Arena")).to_upper(),
 		int(pending.get("round", 1)),
@@ -265,7 +266,7 @@ func _build_team_column(side: String) -> Control:
 	body.add_theme_constant_override("separation", 8)
 	padding.add_child(body)
 	panel.add_child(padding)
-	var title := "YOUR LUDUS" if side == "player" else "ENEMY LUDUS"
+	var title := str(_camp.house_name).to_upper() if side == "player" else "ENEMY LUDUS"
 	var title_color := UI.GOLD if side == "player" else UI.WARNING
 	body.add_child(UI.label(title, 12, title_color))
 	var cards_box := VBoxContainer.new()
@@ -500,10 +501,18 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	top.add_child(role_label)
 	box.add_child(top)
 
-	var meta_label := UI.label("%s  /  %s" % [
+	var meta_label := UI.label("%s  /  %s  /  %s %d" % [
 		str(entry.get("position", "")).to_upper(),
 		"ALIVE" if bool(entry.get("alive", true)) else "FALLEN",
+		str(entry.get("fatigue_state", "Fresh")).to_upper(),
+		int(entry.get("fatigue", 0)),
 	], 9, UI.MUTED)
+	meta_label.tooltip_text = str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty."))
+	var fatigue_state := str(entry.get("fatigue_state", "Fresh"))
+	if fatigue_state == "Exhausted":
+		meta_label.add_theme_color_override("font_color", UI.WARNING)
+	elif fatigue_state == "Tired":
+		meta_label.add_theme_color_override("font_color", UI.GOLD)
 	box.add_child(meta_label)
 
 	var hp_row := HBoxContainer.new()
@@ -526,6 +535,8 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 		"hp_label": hp_label,
 		"meta": meta_label,
 		"position": str(entry.get("position", "")),
+		"fatigue_state": fatigue_state,
+		"fatigue": int(entry.get("fatigue", 0)),
 	}
 
 
@@ -664,9 +675,11 @@ func _apply_event_vitals(event: Dictionary) -> void:
 	bar.max_value = max_hp
 	bar.value = hp
 	card["hp_label"].text = "%d/%d" % [hp, max_hp]
-	card["meta"].text = "%s  /  %s" % [
+	card["meta"].text = "%s  /  %s  /  %s %d" % [
 		str(card.get("position", "")).to_upper(),
 		"ALIVE" if alive else "FALLEN",
+		str(card.get("fatigue_state", "Fresh")).to_upper(),
+		int(card.get("fatigue", 0)),
 	]
 	card["panel"].modulate = Color(1, 1, 1, 1) if alive else Color(0.55, 0.5, 0.48, 0.8)
 	var fill := UI.SUCCESS if side == "player" else UI.WARNING
@@ -718,10 +731,14 @@ func _update_team_cards(side: String, widgets: Dictionary) -> void:
 		bar.max_value = max_hp
 		bar.value = hp
 		card["hp_label"].text = "%d/%d" % [hp, max_hp]
-		card["meta"].text = "%s  /  %s" % [
+		card["meta"].text = "%s  /  %s  /  %s %d" % [
 			str(entry.get("position", "")).to_upper(),
 			"ALIVE" if alive else "FALLEN",
+			str(entry.get("fatigue_state", "Fresh")).to_upper(),
+			int(entry.get("fatigue", 0)),
 		]
+		var fatigue_state := str(entry.get("fatigue_state", "Fresh"))
+		card["meta"].add_theme_color_override("font_color", UI.WARNING if fatigue_state == "Exhausted" else (UI.GOLD if fatigue_state == "Tired" else UI.MUTED))
 		card["panel"].modulate = Color(1, 1, 1, 1) if alive else Color(0.55, 0.5, 0.48, 0.8)
 		var fill := UI.SUCCESS if side == "player" else UI.WARNING
 		if float(hp) / max_hp <= 0.3:

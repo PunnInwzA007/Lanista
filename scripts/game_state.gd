@@ -23,4 +23,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func reset_camp(seed_value: int = 0) -> void:
 	camp = CampManagerScript.new(seed_value)
-	camp.seed_founding_roster()
+	camp.seed_founding_roster(8)
+
+
+func start_new_campaign(house_name: String, budget_id: String, tier_id: String, seed_value: int = 0) -> void:
+	camp = CampManagerScript.new(seed_value)
+	camp.start_campaign(house_name, budget_id, tier_id)

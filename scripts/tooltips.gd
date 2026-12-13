@@ -68,8 +68,9 @@ static func fighter(gladiator) -> String:
 		"Quirk: " + str(gladiator.personal_info.get("quirk", "None")),
 		_stat_line(gladiator.stats),
 		"EXP %d/100 / unspent upgrade points %d" % [gladiator.exp, gladiator.upgrade_points],
-		"Fatigue %d / Morale %d / Recovery %d day(s)" % [gladiator.fatigue, gladiator.get_stat("mor"), gladiator.injury_days],
-		"Condition: %s" % ("READY" if gladiator.is_available() else "UNAVAILABLE"),
+		"Fatigue %d — %s / Morale %d / Recovery %d day(s)" % [gladiator.fatigue, gladiator.fatigue_badge(), gladiator.get_stat("mor"), gladiator.injury_days],
+		gladiator.fatigue_penalty_text(),
+		"Condition: %s" % ("READY" if gladiator.is_available() else "UNAVAILABLE — REST REQUIRED"),
 	]
 	var perk: String = str(gladiator.region_perk_text())
 	if not perk.is_empty():
@@ -90,6 +91,7 @@ static func match_fighter(entry: Dictionary) -> String:
 		position(str(entry.get("position", ""))),
 		_stat_line(stats),
 		"Current health: %d / %d" % [int(entry.get("hp", 0)), int(entry.get("max_hp", 0))],
+		"Fatigue: %d — %s" % [int(entry.get("fatigue", 0)), str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty."))],
 	]
 	var personal: Dictionary = entry.get("personal_info", {})
 	if not personal.is_empty():

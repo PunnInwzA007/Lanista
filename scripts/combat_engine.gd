@@ -57,6 +57,7 @@ var round_number: int = 0
 var is_finished: bool = false
 var surrender_used: bool = false
 var enemy_name: String = "Challengers"
+var player_name: String = "Your ludus"
 var player_tactic: String = "balanced"
 var arena_condition: Dictionary = {}
 var crowd_favor: float = 0.0
@@ -242,6 +243,9 @@ func get_team_state(side: String) -> Array[Dictionary]:
 			"traits": combatant.gladiator.traits.duplicate(),
 			"age": combatant.gladiator.age,
 			"stars": combatant.gladiator.star_rating(),
+			"fatigue": combatant.gladiator.fatigue,
+			"fatigue_state": combatant.gladiator.fatigue_state(),
+			"fatigue_penalty": combatant.gladiator.fatigue_penalty_text(),
 			"personal_info": combatant.gladiator.personal_info.duplicate(),
 		})
 	return state
@@ -271,11 +275,11 @@ func _shift_favor(delta: float, events: Array[Dictionary]) -> void:
 	var magnitude := absf(crowd_favor)
 	if not _crowd_50 and magnitude >= 50.0:
 		_crowd_50 = true
-		var favored := "your ludus" if crowd_favor > 0.0 else enemy_name
+		var favored := player_name if crowd_favor > 0.0 else enemy_name
 		_push_event(events, "The crowd swings behind %s." % favored, "highlight", true, "CROWD SURGE")
 	if not _crowd_80 and magnitude >= 80.0:
 		_crowd_80 = true
-		var favored := "your ludus" if crowd_favor > 0.0 else enemy_name
+		var favored := player_name if crowd_favor > 0.0 else enemy_name
 		_push_event(events, "The mob is roaring for %s." % favored, "highlight", true, "CROWD FRENZY")
 
 
@@ -479,6 +483,8 @@ func _hit_chance(attacker, target) -> float:
 	base += attacker.gladiator.get_stat("mor") * 0.001
 	base += float(arena_condition.get("hit", 0.0))
 	base += _favor_bonus(attacker.side)
+	base -= attacker.gladiator.fatigue_accuracy_penalty()
+	base += target.gladiator.fatigue_evasion_penalty()
 	if attacker.side == "player":
 		base += _plan_value("hit")
 	if _roman_formation(attacker.side):
@@ -502,6 +508,7 @@ func _crit_chance(attacker, chaos: float) -> float:
 	var base: float = 0.05 + attacker.gladiator.get_stat("skl") * 0.0018 + attacker.gladiator.get_stat("agi") * 0.0012
 	base += float(arena_condition.get("crit", 0.0))
 	base += _favor_bonus(attacker.side) * 0.35
+	base -= attacker.gladiator.fatigue_accuracy_penalty() * 0.35
 	if attacker.side == "player":
 		base += _plan_value("crit")
 	if str(attacker.gladiator.role) == "Viper":
@@ -515,6 +522,7 @@ func _roll_damage(attacker, target, peak: bool) -> int:
 	var base: float = 7.0 + attacker.gladiator.get_stat("str") * 0.17 + attacker.gladiator.get_stat("skl") * 0.07
 	base *= 1.0 + maxf(0.0, float(round_number - 1)) * 0.07
 	base *= float(arena_condition.get("damage", 1.0))
+	base *= attacker.gladiator.fatigue_damage_multiplier()
 	base *= 1.0 + _favor_bonus(attacker.side) * 0.8
 	if attacker.side == "player":
 		base *= 1.0 + _plan_value("damage")
@@ -649,6 +657,9 @@ func _team_payload(team: Array) -> Array[Dictionary]:
 			"traits": combatant.gladiator.traits.duplicate(),
 			"age": combatant.gladiator.age,
 			"stars": combatant.gladiator.star_rating(),
+			"fatigue": combatant.gladiator.fatigue,
+			"fatigue_state": combatant.gladiator.fatigue_state(),
+			"fatigue_penalty": combatant.gladiator.fatigue_penalty_text(),
 			"personal_info": combatant.gladiator.personal_info.duplicate(),
 		})
 	return payload
@@ -703,7 +714,7 @@ func _roman_formation(side: String) -> bool:
 
 func _team_label(side: String) -> String:
 	if side == "player":
-		return "Your ludus"
+		return player_name
 	return enemy_name
 
 

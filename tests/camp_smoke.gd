@@ -11,8 +11,39 @@ func _initialize() -> void:
 func _run() -> void:
 	var camp = CampManagerScript.new(901)
 	camp.seed_founding_roster()
-	_check(camp.get_roster().size() == 4, "founding roster")
+	_check(camp.get_roster().size() == 8, "founding roster of eight")
+	_check(camp.lineup.size() == 4, "four starters")
+	_check(camp.get_roster().size() - camp.lineup.size() == 4, "four reserves")
 	_check(camp.lineup_gladiators().size() == 4, "founding lineup")
+	var veteran_camp = CampManagerScript.new(123)
+	veteran_camp.start_campaign("Ludus Test", "patron", "veterans")
+	_check(veteran_camp.house_name == "Ludus Test", "custom house name")
+	_check(veteran_camp.gold == 900, "patron treasury preset")
+	_check(veteran_camp.get_roster().size() == 8, "start campaign roster")
+	_check(veteran_camp.starting_tier == "veterans", "veteran tier preset")
+	var rookie_camp = CampManagerScript.new(123)
+	rookie_camp.start_campaign("Ludus Rookie", "scavenger", "rookies")
+	var veteran_total := 0
+	var rookie_total := 0
+	for index in 8:
+		veteran_total += veteran_camp.get_roster()[index].stat_total()
+		rookie_total += rookie_camp.get_roster()[index].stat_total()
+	_check(veteran_total > rookie_total, "veteran tier scales stats")
+	_check(rookie_camp.gold == 250, "scavenger treasury preset")
+	var fatigue_camp = CampManagerScript.new(606)
+	fatigue_camp.seed_founding_roster()
+	var tired = fatigue_camp.get_roster()[4]
+	tired.fatigue = 35
+	_check(tired.fatigue_state() == "Tired", "tired fatigue state")
+	_check(tired.fatigue_accuracy_penalty() > 0.0, "tired accuracy penalty")
+	_check(tired.fatigue_damage_multiplier() < 1.0, "tired damage penalty")
+	tired.fatigue = 70
+	_check(tired.fatigue_state() == "Exhausted", "exhausted fatigue state")
+	_check(tired.fatigue_injury_multiplier() > 1.5, "exhausted injury risk")
+	tired.fatigue = 90
+	_check(not tired.is_available(), "exhausted deployment blocked")
+	var blocked_lineup: Dictionary = fatigue_camp.toggle_lineup(tired)
+	_check(not bool(blocked_lineup.get("ok", true)), "exhausted cannot join lineup")
 	var second_id: String = camp.lineup[1]
 	camp.move_lineup(0, 1)
 	_check(camp.lineup[0] == second_id, "lineup reorder")
@@ -49,7 +80,7 @@ func _run() -> void:
 	_check(camp.report_days_left(batch[0]) == 3, "report expiry")
 	var sign_result: Dictionary = camp.sign_recruit(batch[0])
 	_check(bool(sign_result.get("ok", false)), "sign recruit")
-	_check(camp.get_roster().size() == 5, "signed roster")
+	_check(camp.get_roster().size() == 9, "signed roster")
 	var upcoming: Array = camp.get_calendar_upcoming(5)
 	_check(upcoming.size() >= 3, "calendar has upcoming offers")
 	var previous_day := -1
