@@ -18,6 +18,8 @@ const TRAIN_COST := 25
 const REST_COST := 10
 const REPORT_DAYS := 3
 const CHAMPION_ROUNDS := 3
+const CALENDAR_LOOKAHEAD := 6
+const CALENDAR_TIER_PATTERN := [0, 1, 0, 2, 1, 0, 2]
 const INJURY_POOL := ["Deep cut", "Cracked ribs", "Torn shoulder", "Bad knee", "Concussion"]
 const TRAINING_STATS := ["str", "agi", "vit", "skl", "mor"]
 const ENEMY_NAMES := [
@@ -69,10 +71,12 @@ var match_history: Array[Dictionary] = []
 var log_entries: Array[String] = []
 var tournament: Dictionary = {}
 var pending_match: Dictionary = {}
+var calendar: Array[Dictionary] = []
 var championships: int = 0
 
 var _rng := RandomNumberGenerator.new()
 var _enemy_serial: int = 1
+var _calendar_serial: int = 1
 
 
 func _init(seed_value: int = 0) -> void:
@@ -83,6 +87,7 @@ func _init(seed_value: int = 0) -> void:
 	scout = ScoutManagerScript.new(seed_value)
 	scout.recruits_changed.connect(_on_scout_changed)
 	scout.roster_changed.connect(_on_scout_changed)
+	_ensure_calendar()
 	_log("The ludus opens its gates. Day %d begins." % day)
 
 
@@ -241,6 +246,8 @@ func advance_day() -> Dictionary:
 			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 5, 5, 95)
 		_log("Day %d. Upkeep short by %d gold. The camp grumbles." % [day, shortfall])
 	_expire_reports()
+	_mark_missed_events()
+	_ensure_calendar()
 	for fighter in scout.roster:
 		fighter.fatigue = maxi(0, fighter.fatigue - 4)
 		if fighter.injury_days > 0:
@@ -340,6 +347,86 @@ func relationship_text(gladiator) -> String:
 			joined += " / "
 		joined += part
 	return joined
+
+
+func get_calendar_upcoming(limit: int = 5) -> Array[Dictionary]:
+	var upcoming: Array[Dictionary] = []
+	for event in calendar:
+		if int(event.get("day", 0)) >= day:
+			upcoming.append(event)
+	upcoming.sort_custom(func(a, b): return int(a.get("day", 0)) < int(b.get("day", 0)))
+	if upcoming.size() > limit:
+		upcoming = upcoming.slice(0, limit)
+	return upcoming
+
+
+func find_calendar_event(event_id: String) -> Dictionary:
+	for event in calendar:
+		if str(event.get("id", "")) == event_id:
+			return event
+	return {}
+
+
+func accept_calendar_event(event_id: String) -> Dictionary:
+	var event := find_calendar_event(event_id)
+	if event.is_empty():
+		return {"ok": false, "message": "That arena offer no longer exists."}
+	if str(event.get("status", "")) != "scheduled":
+		return {"ok": false, "message": "That offer is already %s." % str(event.get("status", ""))}
+	if int(event.get("day", 0)) != day:
+		return {"ok": false, "message": "Advance to day %d to enter that event." % int(event.get("day", 0))}
+	var result := enter_tournament(int(event.get("tier_index", 0)))
+	if bool(result.get("ok", false)):
+		event["status"] = "entered"
+		tournament["event_id"] = event_id
+		_log("Accepted the day %d %s." % [day, str(event.get("tier_name", "event"))])
+		state_changed.emit()
+	return result
+
+
+func decline_calendar_event(event_id: String) -> Dictionary:
+	var event := find_calendar_event(event_id)
+	if event.is_empty():
+		return {"ok": false, "message": "That arena offer no longer exists."}
+	if str(event.get("status", "")) != "scheduled":
+		return {"ok": false, "message": "That offer is already %s." % str(event.get("status", ""))}
+	if int(event.get("day", 0)) < day:
+		return {"ok": false, "message": "That offer has already passed."}
+	event["status"] = "declined"
+	_log("Declined the day %d %s." % [int(event.get("day", 0)), str(event.get("tier_name", "event"))])
+	state_changed.emit()
+	return {"ok": true, "message": "Declined the day %d %s." % [int(event.get("day", 0)), str(event.get("tier_name", "event"))]}
+
+
+func _ensure_calendar() -> void:
+	for offset in CALENDAR_LOOKAHEAD:
+		var target_day := day + offset
+		var exists := false
+		for event in calendar:
+			if int(event.get("day", -1)) == target_day:
+				exists = true
+				break
+		if exists:
+			continue
+		var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
+		var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
+		var tier: Dictionary = TOURNAMENTS[tier_index]
+		calendar.append({
+			"id": "evt_%03d" % _calendar_serial,
+			"day": target_day,
+			"tier_index": tier_index,
+			"tier_name": str(tier.get("name", "")),
+			"entry": int(tier.get("entry", 0)),
+			"purse": int(tier.get("purse", 0)),
+			"status": "scheduled",
+		})
+		_calendar_serial += 1
+
+
+func _mark_missed_events() -> void:
+	for event in calendar:
+		if str(event.get("status", "")) == "scheduled" and int(event.get("day", 0)) < day:
+			event["status"] = "missed"
 
 
 func tier_status(index: int) -> Dictionary:
@@ -455,6 +542,7 @@ func _generate_enemies(strength: float) -> Array[Gladiator]:
 
 func resolve_match(combat_result: Dictionary) -> Dictionary:
 	var won := bool(combat_result.get("player_won", false))
+	var event_id := str(tournament.get("event_id", ""))
 	var player_entries: Array = combat_result.get("player", [])
 	var dead_names: Array[String] = []
 	var dead_fighters: Array = []
@@ -517,6 +605,13 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		"deaths": dead_names.duplicate(),
 		"purse": int(summary["purse"]),
 	})
+	if not event_id.is_empty():
+		var event := find_calendar_event(event_id)
+		if not event.is_empty():
+			if won and bool(summary.get("champion", false)):
+				event["status"] = "completed"
+			elif not won:
+				event["status"] = "failed"
 	advance_day()
 	state_changed.emit()
 	return summary

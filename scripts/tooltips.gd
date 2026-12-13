@@ -1,0 +1,101 @@
+class_name LanistaTooltips
+extends RefCounted
+
+## Plain-language rules text shared by camp, scouting, and match surfaces.
+
+const STAT_INFO := {
+	"str": "STR — Power. Raises damage dealt and contributes to maximum health.",
+	"agi": "AGI — Speed. Improves hit chance, evasion, initiative, and crit chance.",
+	"vit": "VIT — Toughness. Raises maximum health and blunts incoming damage.",
+	"skl": "SKL — Technique. Improves hit, crit, and weapon damage.",
+	"mor": "MOR — Morale. Improves hit chance and the chance of role/trait peak plays.",
+}
+const ROLE_INFO := {
+	"Iron Wall": "IRON WALL — Front-line anchor. Raises guard, can intercept blows aimed at back ranks, and trades damage for survival.",
+	"Reaper": "REAPER — Finisher. Prefers wounded targets and deals the highest damage, with a strong crit profile.",
+	"Viper": "VIPER — Back-line threat. Accurate, agile, crit-hungry, and applies bleeding pressure.",
+	"Harrier": "HARRIER — Back-line hunter. Fast, reliable, and especially dangerous when striking Mid or Back positions.",
+}
+const POSITION_INFO := {
+	"FRONT": "FRONT — Melee pressure. Easier to hit, but takes and deals more direct damage.",
+	"MID": "MID — Balanced position. No strong bonuses or penalties.",
+	"BACK": "BACK — Protected position. Harder to hit, but deals slightly less damage.",
+}
+const QUIET_BEATS := [
+	"The crowd settles into a low murmur.",
+	"Dust drifts across the sand. Weapons circle.",
+	"A shield scrapes stone. Both sides breathe.",
+	"Silence hangs for a heartbeat before the next exchange.",
+	"The lanista watches. The mob waits.",
+]
+
+
+static func stat(stat_id: String) -> String:
+	return str(STAT_INFO.get(stat_id.to_lower(), "%s — combat stat." % stat_id.to_upper()))
+
+
+static func role(role_name: String) -> String:
+	return str(ROLE_INFO.get(role_name, "Role: %s" % role_name))
+
+
+static func position(position_name: String) -> String:
+	return str(POSITION_INFO.get(position_name.to_upper(), "Position in the four-fighter formation."))
+
+
+static func intensity() -> String:
+	return "INTENSITY — Crowd bloodlust from 0 to 100. Big hits, crits, peak plays, and deaths raise it. High intensity makes the mob hungrier: when you Surrender, Thumb Down becomes more likely and Thumb Up less likely."
+
+
+static func surrender() -> String:
+	return "SURRENDER — Ends the match as a loss. Intensity decides the crowd: Thumb Up spares all four deployed fighters; Thumb Down kills all four. A normal defeat never rolls the thumb."
+
+
+static func pace() -> String:
+	return "PACE — 1x presents each round over about 30 seconds. 2x halves the wait. Click anytime; the match clock and cinematic beats speed up together."
+
+
+static func calendar() -> String:
+	return "CALENDAR — Scheduled arena offers. Enter today's event, decline it, or advance the day to find the next bout. Past unplayed offers are marked missed."
+
+
+static func fighter(gladiator) -> String:
+	if gladiator == null:
+		return "No fighter selected."
+	var lines: Array[String] = [
+		"%s — %s" % [str(gladiator.name), str(gladiator.role)],
+		role(str(gladiator.role)),
+		_stat_line(gladiator.stats),
+		"Fatigue %d / Morale %d / Recovery %d day(s)" % [gladiator.fatigue, gladiator.get_stat("mor"), gladiator.injury_days],
+		"Condition: %s" % ("READY" if gladiator.is_available() else "UNAVAILABLE"),
+	]
+	if not gladiator.injuries.is_empty():
+		lines.append("Injuries: " + ", ".join(PackedStringArray(gladiator.injuries)))
+	if not gladiator.traits.is_empty():
+		lines.append("Traits: " + ", ".join(PackedStringArray(gladiator.traits)))
+	return "\n".join(PackedStringArray(lines))
+
+
+static func match_fighter(entry: Dictionary) -> String:
+	var role_name := str(entry.get("role", ""))
+	var stats: Dictionary = entry.get("stats", {})
+	var lines: Array[String] = [
+		"%s — %s" % [str(entry.get("name", "")), role_name],
+		role(role_name),
+		position(str(entry.get("position", ""))),
+		_stat_line(stats),
+		"Current health: %d / %d" % [int(entry.get("hp", 0)), int(entry.get("max_hp", 0))],
+	]
+	var traits: Array = entry.get("traits", [])
+	if not traits.is_empty():
+		lines.append("Traits: " + ", ".join(PackedStringArray(traits)))
+	return "\n".join(PackedStringArray(lines))
+
+
+static func _stat_line(stats: Dictionary) -> String:
+	return "STR %d (damage/health)  AGI %d (hit/evade)  VIT %d (health/guard)\nSKL %d (hit/crit)  MOR %d (composure/peak plays)" % [
+		int(stats.get("str", 0)),
+		int(stats.get("agi", 0)),
+		int(stats.get("vit", 0)),
+		int(stats.get("skl", 0)),
+		int(stats.get("mor", 0)),
+	]

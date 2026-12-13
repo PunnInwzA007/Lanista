@@ -3,6 +3,7 @@ extends Control
 const UI := preload("res://scripts/ui_kit.gd")
 const RegionsData := preload("res://data/regions.gd")
 const CampManagerScript := preload("res://scripts/camp_manager.gd")
+const Tips := preload("res://scripts/tooltips.gd")
 
 const MATCH_SCENE := "res://scenes/match_3col.tscn"
 const SLOT_NAMES := ["FRONT", "FRONT", "MID", "BACK"]
@@ -133,7 +134,7 @@ func _row_metric(parent: HBoxContainer, label_text: String, variable_name: Strin
 
 func _build_roster_column() -> Control:
 	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
-	panel.custom_minimum_size = Vector2(348, 0)
+	panel.custom_minimum_size = Vector2(280, 0)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var padding := UI.padding(12, 10)
@@ -174,7 +175,7 @@ func _build_roster_column() -> Control:
 
 func _build_camp_column() -> Control:
 	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
-	panel.custom_minimum_size = Vector2(376, 0)
+	panel.custom_minimum_size = Vector2(310, 0)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var padding := UI.padding(12, 10)
@@ -192,6 +193,7 @@ func _build_camp_column() -> Control:
 	lineup_buttons.add_theme_constant_override("separation", 8)
 	var advance := Button.new()
 	advance.text = "ADVANCE DAY"
+	advance.tooltip_text = "Advance to the next day. Pays upkeep, expires scout reports, and marks unplayed scheduled offers as missed."
 	advance.custom_minimum_size = Vector2(140, 30)
 	advance.focus_mode = Control.FOCUS_ALL
 	advance.pressed.connect(_on_advance_day)
@@ -214,7 +216,7 @@ func _build_camp_column() -> Control:
 	_log_label.bbcode_enabled = true
 	_log_label.fit_content = false
 	_log_label.scroll_following = true
-	_log_label.custom_minimum_size = Vector2(0, 84)
+	_log_label.custom_minimum_size = Vector2(0, 70)
 	_log_label.add_theme_font_size_override("normal_font_size", 10)
 	_log_label.add_theme_color_override("default_color", UI.MUTED)
 	var log_pad := UI.padding(8, 5)
@@ -231,7 +233,7 @@ func _build_camp_column() -> Control:
 
 func _build_scout_column() -> Control:
 	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
-	panel.custom_minimum_size = Vector2(360, 0)
+	panel.custom_minimum_size = Vector2(300, 0)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var padding := UI.padding(12, 10)
@@ -261,7 +263,7 @@ func _build_scout_column() -> Control:
 		button.button_group = group
 		button.custom_minimum_size = Vector2(0, 30)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = str(RegionsData.get_region(region_id).get("blurb", ""))
+		button.tooltip_text = str(RegionsData.get_region(region_id).get("blurb", "")) + "\nFavored roles: " + UI.join_strings(RegionsData.get_region(region_id).get("favored_roles", []), " / ")
 		button.focus_mode = Control.FOCUS_ALL
 		UI.style_region_button(button)
 		button.pressed.connect(_on_region_pressed.bind(region_id))
@@ -344,6 +346,7 @@ func _refresh_roster() -> void:
 			"LINEUP" if in_lineup else ("INJURED" if not fighter.is_available() else "READY"),
 			fighter.stat_total(),
 		]
+		button.tooltip_text = Tips.fighter(fighter)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		button.button_group = group
@@ -368,7 +371,9 @@ func _refresh_detail() -> void:
 	var name_label := UI.label(str(fighter.name), 18, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(name_label)
-	header.add_child(UI.label(str(fighter.role).to_upper(), 9, UI.role_color(str(fighter.role))))
+	var role_tag := UI.label(str(fighter.role).to_upper(), 9, UI.role_color(str(fighter.role)))
+	role_tag.tooltip_text = Tips.role(str(fighter.role))
+	header.add_child(role_tag)
 	_detail_body.add_child(header)
 	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d" % [
 		RegionsData.region_name(str(fighter.region)),
@@ -382,6 +387,7 @@ func _refresh_detail() -> void:
 		var label := UI.label("%s %d" % [str(stat_id).to_upper(), fighter.get_stat(stat_id)], 10, UI.TEXT)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.tooltip_text = Tips.stat(str(stat_id))
 		stats.add_child(label)
 	_detail_body.add_child(stats)
 
@@ -409,7 +415,7 @@ func _refresh_detail() -> void:
 	for stat_id in ["str", "agi", "vit", "skl", "mor"]:
 		var train_button := Button.new()
 		train_button.text = str(stat_id).to_upper()
-		train_button.tooltip_text = "Train %s for %d gold" % [str(stat_id).to_upper(), CampManagerScript.TRAIN_COST]
+		train_button.tooltip_text = Tips.stat(str(stat_id)) + "\n\nTrain for %d gold. Adds fatigue and injury risk." % CampManagerScript.TRAIN_COST
 		train_button.custom_minimum_size = Vector2(0, 28)
 		train_button.disabled = train_disabled
 		train_button.focus_mode = Control.FOCUS_ALL
@@ -425,6 +431,7 @@ func _refresh_detail() -> void:
 	actions.add_theme_constant_override("v_separation", 4)
 	var lineup_button := Button.new()
 	lineup_button.text = "REMOVE FROM LINEUP" if _camp.lineup.has(str(fighter.id)) else "ADD TO LINEUP"
+	lineup_button.tooltip_text = Tips.position("FRONT") + "\nLineup order sets Front, Mid, and Back positions."
 	lineup_button.custom_minimum_size = Vector2(0, 28)
 	lineup_button.focus_mode = Control.FOCUS_ALL
 	lineup_button.pressed.connect(_on_toggle_lineup.bind(fighter))
@@ -477,11 +484,13 @@ func _refresh_lineup() -> void:
 		if index < _camp.lineup.size():
 			fighter = _camp.find_gladiator(str(_camp.lineup[index]))
 		if fighter != null:
+			row.tooltip_text = Tips.fighter(fighter)
 			var label := UI.label("%s  /  %s" % [str(fighter.name), str(fighter.role)], 10, UI.TEXT)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			hbox.add_child(label)
 			var up := Button.new()
 			up.text = "UP"
+			up.tooltip_text = "Move toward the front of the formation."
 			up.custom_minimum_size = Vector2(28, 22)
 			up.disabled = index == 0
 			up.focus_mode = Control.FOCUS_ALL
@@ -491,6 +500,7 @@ func _refresh_lineup() -> void:
 			hbox.add_child(up)
 			var down := Button.new()
 			down.text = "DN"
+			down.tooltip_text = "Move toward the back of the formation."
 			down.custom_minimum_size = Vector2(28, 22)
 			down.disabled = index >= _camp.lineup.size() - 1
 			down.focus_mode = Control.FOCUS_ALL
@@ -545,32 +555,58 @@ func _refresh_tournament() -> void:
 			_tournament_box.add_child(prepare)
 		return
 
-	_tournament_box.add_child(UI.label("ENTER A BRACKET", 10, UI.MUTED))
-	for index in CampManagerScript.TOURNAMENTS.size():
-		var tier: Dictionary = _camp.tier_status(index)
+	_tournament_box.add_child(UI.label("CALENDAR  /  DAY %d" % _camp.day, 10, UI.MUTED))
+	var upcoming: Array = _camp.get_calendar_upcoming(3)
+	if upcoming.is_empty():
+		_tournament_box.add_child(UI.label("No scheduled arena offers. Advance the day.", 9, UI.DIM))
+		return
+	for event in upcoming:
+		var tier: Dictionary = _camp.tier_status(int(event.get("tier_index", 0)))
+		var status := str(event.get("status", "scheduled"))
 		var row := UI.panel(UI.CARD_INNER, Color("#302820"), 6, 1)
+		row.tooltip_text = "%s\n%s\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
+			str(event.get("tier_name", "")),
+			str(tier.get("blurb", "")),
+			int(event.get("entry", 0)),
+			int(event.get("purse", 0)),
+			int(tier.get("min_rep", 0)),
+			Tips.calendar(),
+		]
 		var pad := UI.padding(8, 5)
 		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 6)
+		hbox.add_theme_constant_override("separation", 5)
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 0)
-		info.add_child(UI.label(str(tier.get("name", "")), 11, UI.TEXT if bool(tier.get("unlocked", false)) else UI.DIM))
-		info.add_child(UI.label("%dG entry  /  %dG purse  /  %d rep" % [
-			int(tier.get("entry", 0)),
-			int(tier.get("purse", 0)),
-			int(tier.get("rep", 0)),
-		], 9, UI.MUTED))
+		var day_text := "TODAY" if int(event.get("day", 0)) == _camp.day else "DAY %d" % int(event.get("day", 0))
+		info.add_child(UI.label("%s  /  %s" % [day_text, str(event.get("tier_name", ""))], 10, UI.TEXT if status == "scheduled" else UI.DIM))
+		info.add_child(UI.label("%s  /  %dG entry  /  %dG purse" % [status.to_upper(), int(event.get("entry", 0)), int(event.get("purse", 0))], 8, UI.MUTED))
 		hbox.add_child(info)
-		var enter := Button.new()
-		enter.text = "ENTER" if bool(tier.get("unlocked", false)) else "%d REP" % int(tier.get("min_rep", 0))
-		enter.custom_minimum_size = Vector2(78, 30)
-		enter.disabled = not bool(tier.get("unlocked", false)) or _camp.gold < int(tier.get("entry", 0))
-		enter.focus_mode = Control.FOCUS_ALL
-		enter.pressed.connect(_on_enter_tournament.bind(index))
-		UI.style_secondary_button(enter)
-		enter.add_theme_font_size_override("font_size", 9)
-		hbox.add_child(enter)
+		if status == "scheduled":
+			var enter := Button.new()
+			enter.text = "ENTER" if int(event.get("day", 0)) == _camp.day else "DAY %d" % int(event.get("day", 0))
+			enter.custom_minimum_size = Vector2(60, 28)
+			enter.tooltip_text = "Enter this scheduled offer. Entry fee %d gold; requires %d reputation and four available fighters." % [
+				int(event.get("entry", 0)), int(tier.get("min_rep", 0))
+			]
+			enter.disabled = int(event.get("day", 0)) != _camp.day or not bool(tier.get("unlocked", false)) or _camp.gold < int(event.get("entry", 0)) or not _camp.tournament.is_empty()
+			enter.focus_mode = Control.FOCUS_ALL
+			enter.pressed.connect(_on_calendar_enter.bind(str(event.get("id", ""))))
+			UI.style_secondary_button(enter)
+			enter.add_theme_font_size_override("font_size", 8)
+			hbox.add_child(enter)
+			var skip := Button.new()
+			skip.text = "SKIP"
+			skip.custom_minimum_size = Vector2(52, 28)
+			skip.tooltip_text = "Decline this arena offer. You can advance the day afterward."
+			skip.focus_mode = Control.FOCUS_ALL
+			skip.pressed.connect(_on_calendar_skip.bind(str(event.get("id", ""))))
+			UI.style_secondary_button(skip)
+			skip.add_theme_font_size_override("font_size", 8)
+			skip.add_theme_color_override("font_color", UI.WARNING)
+			hbox.add_child(skip)
+		else:
+			hbox.add_child(UI.label(status.to_upper(), 8, UI.MUTED))
 		pad.add_child(hbox)
 		row.add_child(pad)
 		_tournament_box.add_child(row)
@@ -614,6 +650,7 @@ func _refresh_scouts() -> void:
 
 func _make_scout_card(fighter) -> Control:
 	var card := UI.panel(UI.CARD, UI.BORDER, 7)
+	card.tooltip_text = Tips.fighter(fighter)
 	var pad := UI.padding(9, 7)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
@@ -645,6 +682,9 @@ func _make_scout_card(fighter) -> Control:
 	bottom.add_child(fee_label)
 	var sign_button := Button.new()
 	sign_button.text = "SIGN"
+	sign_button.tooltip_text = "Sign %s for %d gold. Scout report expires in %d day(s)." % [
+		str(fighter.name), _camp.sign_fee(fighter), _camp.report_days_left(fighter)
+	]
 	sign_button.custom_minimum_size = Vector2(64, 26)
 	sign_button.disabled = _camp.gold < _camp.sign_fee(fighter)
 	sign_button.focus_mode = Control.FOCUS_ALL
@@ -735,11 +775,16 @@ func _on_advance_day() -> void:
 	], "success" if bool(result.get("paid", false)) else "warning")
 
 
-func _on_enter_tournament(index: int) -> void:
-	var result: Dictionary = _camp.enter_tournament(index)
+func _on_calendar_enter(event_id: String) -> void:
+	var result: Dictionary = _camp.accept_calendar_event(event_id)
 	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
 	if bool(result.get("ok", false)):
 		get_tree().change_scene_to_file(MATCH_SCENE)
+
+
+func _on_calendar_skip(event_id: String) -> void:
+	var result: Dictionary = _camp.decline_calendar_event(event_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
 
 
 func _on_fight() -> void:

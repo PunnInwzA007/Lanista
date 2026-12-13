@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CombatEngineScript := preload("res://scripts/combat_engine.gd")
+
 var _failures: Array[String] = []
 
 
@@ -37,10 +39,14 @@ func _run() -> void:
 		scout.pressed.emit()
 		await process_frame
 	_expect(camp.get_recruits().size() == 3, "scouts generate three reports")
+	_expect(_find_button("SKIP") != null, "calendar skip control")
+	_expect(_tooltip_count() >= 5, "camp tooltips present")
 	await _capture("camp_scouted")
 
-	var entry: Dictionary = camp.enter_tournament(0)
-	_expect(bool(entry.get("ok", false)), "tournament entry")
+	var upcoming: Array = camp.get_calendar_upcoming(1)
+	_expect(not upcoming.is_empty(), "calendar upcoming offer")
+	var entry: Dictionary = camp.accept_calendar_event(str(upcoming[0].get("id", ""))) if not upcoming.is_empty() else {}
+	_expect(bool(entry.get("ok", false)), "calendar tournament entry")
 	_expect(not camp.pending_match.is_empty(), "pending match set")
 	current_scene = null
 	camp_scene.queue_free()
@@ -51,23 +57,33 @@ func _run() -> void:
 	current_scene = match_scene
 	await process_frame
 	await process_frame
+	_expect(CombatEngineScript.MAX_ROUNDS <= 6, "match capped at 5-6 rounds")
+	_expect(is_equal_approx(CombatEngineScript.ROUND_SECONDS, 30.0), "30-second round timer")
 	await _capture("match_start")
 	var engine = match_scene.get("_engine")
 	_expect(engine != null, "engine exists")
+	match_scene._intermission = 0.0
+	match_scene._begin_round()
+	_expect(match_scene._event_queue.size() > 1, "round events are queued for pacing")
+	_expect(match_scene._logged_events <= 2, "round events are not dumped at once")
+	var pace_button := _find_button_prefix("PACE")
+	_expect(pace_button != null, "pace toggle exists")
+	if pace_button != null:
+		pace_button.pressed.emit()
+		await process_frame
+		_expect(pace_button.text == "PACE 2x", "pace toggle switches to 2x")
 	if engine != null:
-		for _round in 5:
-			if engine.is_finished:
-				break
-			match_scene._advance_round()
+		match_scene._pace = 4.0
+		for _frame in 70:
 			await process_frame
 		await _capture("match_mid")
-		var guard := 0
-		while not engine.is_finished and guard < 40:
-			match_scene._advance_round()
-			guard += 1
-		await process_frame
+		match_scene._pace = 120.0
+		match_scene._fast_forward_match()
+		for _settle in 4:
+			await process_frame
 		_expect(engine.is_finished, "match finished")
 		_expect(camp.match_history.size() == 1, "camp resolved match")
+		_expect(_tooltip_count() >= 8, "match tooltips present")
 		await _capture("match_end")
 		var return_button := _find_button("RETURN TO CAMP")
 		_expect(return_button != null, "return button exists")
@@ -84,7 +100,8 @@ func _run() -> void:
 			await process_frame
 		game_state.reset_camp(777)
 		var surrender_camp = game_state.camp
-		var surrender_entry: Dictionary = surrender_camp.enter_tournament(0)
+		var surrender_offer: Array = surrender_camp.get_calendar_upcoming(1)
+		var surrender_entry: Dictionary = surrender_camp.accept_calendar_event(str(surrender_offer[0].get("id", ""))) if not surrender_offer.is_empty() else {}
 		_expect(bool(surrender_entry.get("ok", false)), "surrender tournament setup")
 		var surrender_scene = load("res://scenes/match_3col.tscn").instantiate()
 		root.add_child(surrender_scene)
@@ -142,3 +159,12 @@ func _find_button_prefix(prefix: String) -> Button:
 func _expect(condition: bool, what: String) -> void:
 	if not condition:
 		_failures.append(what)
+
+
+func _tooltip_count() -> int:
+	var count := 0
+	for node in root.find_children("*", "Control", true, false):
+		var control := node as Control
+		if control != null and not control.tooltip_text.is_empty():
+			count += 1
+	return count

@@ -4,7 +4,8 @@ extends RefCounted
 ## 4v4 arena auto-battler. The UI advances one round at a time so Surrender
 ## can interrupt the fight. Every active fighter keeps non-zero hit/crit odds.
 
-const MAX_ROUNDS := 30
+const MAX_ROUNDS := 6
+const ROUND_SECONDS := 30.0
 const POSITIONS := ["Front", "Front", "Mid", "Back"]
 const ROLE_PEAKS := {
 	"Iron Wall": "WALL OF SHIELDS",
@@ -196,6 +197,8 @@ func get_team_state(side: String) -> Array[Dictionary]:
 			"kills": combatant.kills,
 			"damage": combatant.damage_done,
 			"bleed": combatant.bleed,
+			"stats": combatant.gladiator.stats.duplicate(),
+			"traits": combatant.gladiator.traits.duplicate(),
 		})
 	return state
 
@@ -514,6 +517,8 @@ func _team_payload(team: Array) -> Array[Dictionary]:
 			"damage": combatant.damage_done,
 			"hits": combatant.hits,
 			"crits": combatant.crits,
+			"stats": combatant.gladiator.stats.duplicate(),
+			"traits": combatant.gladiator.traits.duplicate(),
 		})
 	return payload
 

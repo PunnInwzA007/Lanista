@@ -3,28 +3,43 @@ extends Control
 const CombatEngineScript := preload("res://scripts/combat_engine.gd")
 const MatchFxScript := preload("res://scripts/match_fx.gd")
 const UI := preload("res://scripts/ui_kit.gd")
+const Tips := preload("res://scripts/tooltips.gd")
 
 const CAMP_SCENE := "res://scenes/camp_screen.tscn"
 
 var _camp
 var _engine
-var _timer: Timer
 var _fx
 var _log: RichTextLabel
 var _banner: PanelContainer
 var _banner_title: Label
 var _banner_detail: Label
 var _banner_tween: Tween
+var _flash: ColorRect
+var _flash_tween: Tween
 var _surrender_button: Button
 var _return_button: Button
+var _pace_button: Button
 var _intensity_label: Label
 var _intensity_bar: ProgressBar
 var _stage_label: Label
 var _status_label: Label
+var _round_label: Label
+var _clock_label: Label
 var _player_cards: Dictionary = {}
 var _enemy_cards: Dictionary = {}
 var _logged_events: int = 0
 var _resolved: bool = false
+var _pace: float = 1.0
+var _round_active: bool = false
+var _round_elapsed: float = 0.0
+var _event_queue: Array[Dictionary] = []
+var _event_cursor: int = 0
+var _next_event_at: float = 1.8
+var _ambient_index: int = 0
+var _intermission: float = 1.0
+var _hit_stop: float = 0.0
+const AMBIENT_TIMES := [6.0, 12.5, 19.0, 25.0]
 
 
 func _ready() -> void:
@@ -50,11 +65,69 @@ func _ready() -> void:
 	_play_log_tail()
 	_refresh_cards()
 	_update_intensity()
-	_timer = Timer.new()
-	_timer.wait_time = 0.9
-	_timer.timeout.connect(_advance_round)
-	add_child(_timer)
-	_timer.start()
+	_update_round_clock()
+	_status_label.text = "The gate is open. The first round begins shortly."
+	_intermission = 1.2
+
+
+func _process(delta: float) -> void:
+	if _engine == null or _resolved:
+		return
+	if _hit_stop > 0.0:
+		_hit_stop = maxf(0.0, _hit_stop - delta)
+		return
+	var paced_delta := delta * _pace
+	if _intermission > 0.0:
+		_intermission = maxf(0.0, _intermission - paced_delta)
+		if _intermission <= 0.0:
+			_begin_round()
+		return
+	if not _round_active:
+		return
+	_round_elapsed += paced_delta
+	_update_round_clock()
+	while _ambient_index < AMBIENT_TIMES.size() and _round_elapsed >= float(AMBIENT_TIMES[_ambient_index]):
+		if _event_cursor >= _event_queue.size() or _next_event_at - _round_elapsed > 0.7:
+			_append_quiet_beat()
+		_ambient_index += 1
+	while _event_cursor < _event_queue.size() and _round_elapsed >= _next_event_at:
+		var event: Dictionary = _event_queue[_event_cursor]
+		_event_cursor += 1
+		_play_event(event)
+		_schedule_next_event(event)
+	if _round_elapsed >= CombatEngineScript.ROUND_SECONDS:
+		while _event_cursor < _event_queue.size():
+			_play_event(_event_queue[_event_cursor])
+			_event_cursor += 1
+		_complete_round()
+
+
+func _begin_round() -> void:
+	if _engine == null or _engine.is_finished:
+		_finish_match()
+		return
+	var events: Array = _engine.advance_round()
+	_event_queue.clear()
+	for event in events:
+		_event_queue.append(event)
+	_event_cursor = 0
+	_round_elapsed = 0.0
+	_ambient_index = 0
+	_next_event_at = 1.8
+	_round_active = true
+	_status_label.text = "Round %d begins. The crowd leans in." % _engine.round_number
+	_update_round_clock()
+
+
+func _complete_round() -> void:
+	_round_active = false
+	_refresh_cards()
+	_update_intensity()
+	if _engine.is_finished:
+		_finish_match()
+		return
+	_status_label.text = "Round %d complete. The sand settles." % _engine.round_number
+	_intermission = 1.2
 
 
 func _build_ui(pending: Dictionary) -> void:
@@ -103,6 +176,14 @@ func _build_ui(pending: Dictionary) -> void:
 	_status_label = UI.label("The gate is open.", 11, UI.MUTED)
 	page.add_child(_status_label)
 
+	_flash = ColorRect.new()
+	_flash.color = Color(1.0, 0.24, 0.14, 1.0)
+	_flash.modulate.a = 0.0
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash.z_index = 4
+	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_flash)
+
 	_fx = MatchFxScript.new()
 	_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fx.z_index = 5
@@ -111,7 +192,7 @@ func _build_ui(pending: Dictionary) -> void:
 
 func _build_team_column(side: String) -> Control:
 	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
-	panel.custom_minimum_size = Vector2(286, 0)
+	panel.custom_minimum_size = Vector2(240, 0)
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var padding := UI.padding(12, 10)
 	var body := VBoxContainer.new()
@@ -147,13 +228,18 @@ func _build_center_column() -> Control:
 
 	var intensity_row := HBoxContainer.new()
 	intensity_row.add_theme_constant_override("separation", 10)
-	intensity_row.add_child(UI.label("INTENSITY", 11, UI.WARNING))
+	var intensity_word := UI.label("INTENSITY", 11, UI.WARNING)
+	intensity_word.tooltip_text = Tips.intensity()
+	intensity_row.add_child(intensity_word)
 	_intensity_label = UI.label("10", 16, UI.TEXT)
+	_intensity_label.tooltip_text = Tips.intensity()
 	intensity_row.add_child(_intensity_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	intensity_row.add_child(spacer)
-	intensity_row.add_child(UI.label("THE CROWD DEMANDS BLOOD", 9, UI.MUTED))
+	var crowd_hint := UI.label("THE CROWD DEMANDS BLOOD", 9, UI.MUTED)
+	crowd_hint.tooltip_text = Tips.intensity()
+	intensity_row.add_child(crowd_hint)
 	body.add_child(intensity_row)
 
 	_intensity_bar = ProgressBar.new()
@@ -161,9 +247,23 @@ func _build_center_column() -> Control:
 	_intensity_bar.value = 10
 	_intensity_bar.show_percentage = false
 	_intensity_bar.custom_minimum_size = Vector2(0, 7)
+	_intensity_bar.tooltip_text = Tips.intensity()
 	_intensity_bar.add_theme_stylebox_override("background", UI.panel_style(Color("#2a211b"), Color(0, 0, 0, 0), 3, 0))
 	_intensity_bar.add_theme_stylebox_override("fill", UI.panel_style(Color("#b24a3d"), Color(0, 0, 0, 0), 3, 0))
 	body.add_child(_intensity_bar)
+
+	var clock_row := HBoxContainer.new()
+	clock_row.add_theme_constant_override("separation", 8)
+	_round_label = UI.label("ROUND 0 / %d" % CombatEngineScript.MAX_ROUNDS, 10, UI.MUTED)
+	_round_label.tooltip_text = "Matches are capped at up to %d rounds. A side falling ends the bout early." % CombatEngineScript.MAX_ROUNDS
+	clock_row.add_child(_round_label)
+	var clock_spacer := Control.new()
+	clock_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clock_row.add_child(clock_spacer)
+	_clock_label = UI.label("30s", 18, UI.WARNING)
+	_clock_label.tooltip_text = "Each round is presented over about 30 seconds at 1x. Use PACE to speed up testing."
+	clock_row.add_child(_clock_label)
+	body.add_child(clock_row)
 
 	_banner = UI.panel(Color("#4b1111"), Color("#e04433"), 8, 2)
 	_banner.custom_minimum_size = Vector2(0, 82)
@@ -197,10 +297,11 @@ func _build_center_column() -> Control:
 	body.add_child(log_panel)
 
 	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 10)
+	actions.add_theme_constant_override("separation", 8)
 	_surrender_button = Button.new()
 	_surrender_button.text = "SURRENDER"
-	_surrender_button.custom_minimum_size = Vector2(150, 40)
+	_surrender_button.custom_minimum_size = Vector2(132, 40)
+	_surrender_button.tooltip_text = Tips.surrender()
 	_surrender_button.focus_mode = Control.FOCUS_ALL
 	_surrender_button.pressed.connect(_on_surrender)
 	UI.style_secondary_button(_surrender_button)
@@ -208,9 +309,18 @@ func _build_center_column() -> Control:
 	_surrender_button.add_theme_color_override("font_hover_color", UI.BG)
 	actions.add_child(_surrender_button)
 
+	_pace_button = Button.new()
+	_pace_button.text = "PACE 1x"
+	_pace_button.custom_minimum_size = Vector2(100, 40)
+	_pace_button.tooltip_text = Tips.pace()
+	_pace_button.focus_mode = Control.FOCUS_ALL
+	_pace_button.pressed.connect(_on_pace_pressed)
+	UI.style_secondary_button(_pace_button)
+	actions.add_child(_pace_button)
+
 	_return_button = Button.new()
 	_return_button.text = "RETURN TO CAMP"
-	_return_button.custom_minimum_size = Vector2(178, 40)
+	_return_button.custom_minimum_size = Vector2(172, 40)
 	_return_button.visible = false
 	_return_button.focus_mode = Control.FOCUS_ALL
 	_return_button.pressed.connect(_return_to_camp)
@@ -222,6 +332,7 @@ func _build_center_column() -> Control:
 
 func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	var panel := UI.panel(UI.CARD, UI.BORDER, 8)
+	panel.tooltip_text = Tips.match_fighter(entry)
 	var padding := UI.padding(10, 7)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
@@ -233,6 +344,7 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
 	var role_label := UI.label(str(entry.get("role", "")).to_upper(), 9, UI.role_color(str(entry.get("role", ""))))
+	role_label.tooltip_text = Tips.role(str(entry.get("role", "")))
 	top.add_child(role_label)
 	box.add_child(top)
 
@@ -259,21 +371,66 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	return {"panel": panel, "hp_bar": hp_bar, "hp_label": hp_label, "meta": meta_label}
 
 
-func _advance_round() -> void:
-	if _engine == null or _engine.is_finished:
+func _schedule_next_event(current: Dictionary) -> void:
+	if _event_cursor >= _event_queue.size():
 		return
-	_engine.advance_round()
-	_play_log_tail()
+	var next: Dictionary = _event_queue[_event_cursor]
+	var gap := randf_range(2.0, 3.2)
+	if bool(current.get("highlight", false)):
+		gap = 0.45
+	elif bool(next.get("highlight", false)) or str(next.get("tone", "")) in ["crit", "death"]:
+		gap = 0.4
+	elif str(current.get("tone", "")) in ["crit", "death"]:
+		gap = 0.7
+	_next_event_at = minf(CombatEngineScript.ROUND_SECONDS - 0.25, _round_elapsed + gap)
+
+
+func _append_quiet_beat() -> void:
+	var beats: Array = Tips.QUIET_BEATS
+	var text := str(beats[randi_range(0, beats.size() - 1)])
+	_log.append_text("[color=#%s][i]%s[/i][/color]\n" % [UI.DIM.to_html(false), text])
+
+
+func _update_round_clock() -> void:
+	if _round_label == null:
+		return
+	var shown_round := maxi(1, _engine.round_number)
+	_round_label.text = "ROUND %d / %d" % [shown_round, CombatEngineScript.MAX_ROUNDS]
+	if _round_active:
+		var remaining := maxf(0.0, CombatEngineScript.ROUND_SECONDS - _round_elapsed)
+		_clock_label.text = "%ds" % int(ceil(remaining))
+	elif _engine.is_finished:
+		_clock_label.text = "FINAL"
+	else:
+		_clock_label.text = "NEXT"
+
+
+func _on_pace_pressed() -> void:
+	_pace = 2.0 if _pace < 1.5 else 1.0
+	_pace_button.text = "PACE %dx" % int(_pace)
+	_status_label.text = "Presentation pace set to %dx." % int(_pace)
+
+
+func _fast_forward_match() -> void:
+	if _engine == null or _resolved:
+		return
+	_round_active = false
+	_event_queue.clear()
+	_intermission = 0.0
+	var guard := 0
+	while not _engine.is_finished and guard < 20:
+		_engine.advance_round()
+		_play_log_tail()
+		guard += 1
 	_refresh_cards()
 	_update_intensity()
-	if _engine.is_finished:
-		_finish_match()
+	_update_round_clock()
+	_finish_match()
 
 
 func _play_log_tail() -> void:
 	while _logged_events < _engine.match_log.size():
 		_play_event(_engine.match_log[_logged_events])
-		_logged_events += 1
 
 
 func _play_event(event: Dictionary) -> void:
@@ -298,9 +455,24 @@ func _play_event(event: Dictionary) -> void:
 		_fx.strike(str(event.get("target_side", "enemy")), tone == "crit" or tone == "death")
 		if tone == "death":
 			_fx.splatter(str(event.get("target_side", "enemy")))
+		_pulse_feedback(tone)
 	elif tone in ["hit", "crit"]:
 		_fx.strike(str(event.get("target_side", "enemy")), tone == "crit")
+		if tone == "crit":
+			_pulse_feedback(tone)
 	_log.append_text("[color=#%s]%s[/color]\n" % [color.to_html(false), text])
+	_logged_events += 1
+
+
+func _pulse_feedback(tone: String) -> void:
+	_hit_stop = 0.16 if tone in ["crit", "death", "highlight"] else 0.08
+	if _flash == null:
+		return
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	_flash.modulate.a = 0.24
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_flash, "modulate:a", 0.0, 0.22)
 
 
 func _show_highlight(event: Dictionary) -> void:
@@ -312,8 +484,8 @@ func _show_highlight(event: Dictionary) -> void:
 		_banner_tween.kill()
 	_banner.modulate.a = 1.0
 	_banner_tween = create_tween()
-	_banner_tween.tween_interval(1.8)
-	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
+	_banner_tween.tween_interval(1.8 / _pace)
+	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5 / _pace)
 
 
 func _refresh_cards() -> void:
@@ -353,8 +525,10 @@ func _update_intensity() -> void:
 func _on_surrender() -> void:
 	if _engine == null or _engine.is_finished:
 		return
-	if _timer != null:
-		_timer.stop()
+	_round_active = false
+	_event_queue.clear()
+	_intermission = 0.0
+	_logged_events = _engine.match_log.size()
 	_surrender_button.disabled = true
 	_engine.surrender()
 	_play_log_tail()
@@ -367,10 +541,12 @@ func _finish_match() -> void:
 	if _resolved:
 		return
 	_resolved = true
-	if _timer != null:
-		_timer.stop()
+	_round_active = false
+	_event_queue.clear()
 	_surrender_button.disabled = true
+	_pace_button.disabled = true
 	_return_button.visible = true
+	_update_round_clock()
 	var summary: Dictionary = _camp.resolve_match(_engine.result)
 	var title := "VICTORY" if bool(_engine.result.get("player_won", false)) else "DEFEAT"
 	if str(_engine.result.get("outcome", "")) == "surrender_spared":
