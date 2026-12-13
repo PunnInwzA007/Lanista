@@ -1,0 +1,645 @@
+class_name CampManager
+extends RefCounted
+
+## Persistent Phase 2 camp state: economy, progression, scouting contracts,
+## relationships, memorial, and tournament brackets.
+
+signal state_changed
+signal log_added(text: String)
+
+const ScoutManagerScript := preload("res://scripts/scout_manager.gd")
+const GladiatorScript := preload("res://scripts/gladiator.gd")
+const RegionsData := preload("res://data/regions.gd")
+
+const STARTING_GOLD := 500
+const STARTING_REPUTATION := 2
+const UPKEEP_PER_FIGHTER := 6
+const TRAIN_COST := 25
+const REST_COST := 10
+const REPORT_DAYS := 3
+const CHAMPION_ROUNDS := 3
+const INJURY_POOL := ["Deep cut", "Cracked ribs", "Torn shoulder", "Bad knee", "Concussion"]
+const TRAINING_STATS := ["str", "agi", "vit", "skl", "mor"]
+const ENEMY_NAMES := [
+	"The Crimson Pack", "Iron Legion", "Dune Jackals", "Frostborn",
+	"Sun Serpents", "The Broken Crown", "Ashen Bulls", "Night Talons",
+]
+const TOURNAMENTS := [
+	{
+		"id": "bronze",
+		"name": "Bronze Pit",
+		"entry": 0,
+		"purse": 160,
+		"rep": 1,
+		"min_rep": 0,
+		"strength": 0.9,
+		"blurb": "A muddy proving ground for new ludus blood.",
+	},
+	{
+		"id": "marble",
+		"name": "Marble League",
+		"entry": 120,
+		"purse": 400,
+		"rep": 3,
+		"min_rep": 3,
+		"strength": 1.0,
+		"blurb": "Polished arenas, sharper blades, richer patrons.",
+	},
+	{
+		"id": "imperial",
+		"name": "Imperial Games",
+		"entry": 350,
+		"purse": 950,
+		"rep": 7,
+		"min_rep": 8,
+		"strength": 1.12,
+		"blurb": "The Emperor's gaze. Only the strongest ludus survive.",
+	},
+]
+
+var scout
+var gold: int = STARTING_GOLD
+var reputation: int = STARTING_REPUTATION
+var day: int = 1
+var lineup: Array[String] = []
+var report_expiry: Dictionary = {}
+var relationships: Dictionary = {}
+var memorial: Array[Dictionary] = []
+var match_history: Array[Dictionary] = []
+var log_entries: Array[String] = []
+var tournament: Dictionary = {}
+var pending_match: Dictionary = {}
+var championships: int = 0
+
+var _rng := RandomNumberGenerator.new()
+var _enemy_serial: int = 1
+
+
+func _init(seed_value: int = 0) -> void:
+	if seed_value == 0:
+		_rng.randomize()
+	else:
+		_rng.seed = seed_value
+	scout = ScoutManagerScript.new(seed_value)
+	scout.recruits_changed.connect(_on_scout_changed)
+	scout.roster_changed.connect(_on_scout_changed)
+	_log("The ludus opens its gates. Day %d begins." % day)
+
+
+func seed_founding_roster() -> void:
+	if not scout.roster.is_empty():
+		return
+	var regions := ["rome", "britain", "siam", "africa"]
+	var roles := ["Iron Wall", "Reaper", "Viper", "Harrier"]
+	for index in 4:
+		scout.select_region(str(regions[index]))
+		var batch: Array = scout.scout(1)
+		if batch.is_empty():
+			continue
+		var fighter = batch[0]
+		fighter.role = str(roles[index])
+		fighter.add_history("Founding gladiator of the ludus.")
+		scout.roster.append(fighter)
+		lineup.append(str(fighter.id))
+	scout.clear_recruits()
+	scout.select_region("rome")
+	for fighter in scout.roster:
+		_assign_relationship(fighter)
+	_log("Four founding gladiators answer the lanista's call.")
+	state_changed.emit()
+
+
+func get_roster() -> Array[Gladiator]:
+	return scout.roster
+
+
+func get_recruits() -> Array[Gladiator]:
+	return scout.recruits
+
+
+func find_gladiator(gladiator_id: String):
+	for fighter in scout.roster:
+		if str(fighter.id) == gladiator_id:
+			return fighter
+	return null
+
+
+func selected_region() -> String:
+	return str(scout.selected_region)
+
+
+func select_region(region_id: String) -> bool:
+	return scout.select_region(region_id)
+
+
+func scout_region(region_id: String, count: int = 3) -> Array:
+	if not scout.select_region(region_id):
+		return []
+	var batch: Array = scout.scout(count)
+	for fighter in batch:
+		report_expiry[str(fighter.id)] = day + REPORT_DAYS
+	_log("Scouts returned from %s with %d prospects." % [RegionsData.region_name(region_id), batch.size()])
+	state_changed.emit()
+	return batch
+
+
+func report_days_left(gladiator) -> int:
+	if not report_expiry.has(str(gladiator.id)):
+		return 0
+	return maxi(0, int(report_expiry[str(gladiator.id)]) - day)
+
+
+func sign_fee(gladiator) -> int:
+	return 35 + int(gladiator.stat_total() * 0.24)
+
+
+func sell_value(gladiator) -> int:
+	return int(sign_fee(gladiator) * 0.7) + reputation * 3
+
+
+func sign_recruit(gladiator) -> Dictionary:
+	if gladiator == null or not scout.recruits.has(gladiator):
+		return {"ok": false, "message": "That prospect is no longer available."}
+	if report_expiry.has(str(gladiator.id)) and day >= int(report_expiry[str(gladiator.id)]):
+		scout.discard_recruit(gladiator)
+		report_expiry.erase(str(gladiator.id))
+		return {"ok": false, "message": "That scout report has expired."}
+	var fee := sign_fee(gladiator)
+	if gold < fee:
+		return {"ok": false, "message": "Not enough gold. Need %d." % fee}
+	gold -= fee
+	if not scout.recruit(gladiator):
+		return {"ok": false, "message": "Signing failed."}
+	gladiator.add_history("Signed for %d gold on day %d." % [fee, day])
+	report_expiry.erase(str(gladiator.id))
+	if lineup.size() < 4 and gladiator.is_available():
+		lineup.append(str(gladiator.id))
+	_assign_relationship(gladiator)
+	_log("%s signs with the ludus for %d gold." % [str(gladiator.name), fee])
+	state_changed.emit()
+	return {"ok": true, "message": "%s joins the camp." % str(gladiator.name), "fee": fee}
+
+
+func train(gladiator, stat_id: String) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the camp."}
+	if not stat_id in TRAINING_STATS:
+		return {"ok": false, "message": "Unknown training stat."}
+	if not gladiator.is_available():
+		return {"ok": false, "message": "Too fatigued or injured to train."}
+	if gold < TRAIN_COST:
+		return {"ok": false, "message": "Training costs %d gold." % TRAIN_COST}
+	gold -= TRAIN_COST
+	var gain := _rng.randi_range(1, 3)
+	if gladiator.has_trait("Quick Learner"):
+		gain += 1
+	gladiator.stats[stat_id] = clampi(gladiator.get_stat(stat_id) + gain, 20, 95)
+	gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") + 1, 20, 95)
+	gladiator.fatigue = clampi(gladiator.fatigue + 14, 0, 100)
+	gladiator.add_history("Trained %s (+%d)." % [stat_id.to_upper(), gain])
+	var result := {"ok": true, "gain": gain, "injured": false, "message": "%s gains +%d %s." % [str(gladiator.name), gain, stat_id.to_upper()]}
+	var injury_risk := clampf(0.06 + gladiator.fatigue * 0.002 + (100 - gladiator.get_stat("vit")) * 0.001, 0.02, 0.35)
+	if _rng.randf() < injury_risk:
+		var injury := str(INJURY_POOL[_rng.randi_range(0, INJURY_POOL.size() - 1)])
+		gladiator.add_injury(injury, _rng.randi_range(2, 5))
+		gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") - 4, 5, 95)
+		if _rng.randf() < 0.5:
+			gladiator.scars.append("Training scar")
+		result["injured"] = true
+		result["message"] += " Injury: %s." % injury
+	_log(str(result["message"]))
+	state_changed.emit()
+	return result
+
+
+func rest(gladiator) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the camp."}
+	if gold < REST_COST:
+		return {"ok": false, "message": "Rest costs %d gold." % REST_COST}
+	gold -= REST_COST
+	gladiator.fatigue = maxi(0, gladiator.fatigue - 45)
+	gladiator.injury_days = maxi(0, gladiator.injury_days - 1)
+	gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") + 2, 5, 95)
+	gladiator.add_history("Rested and recovered.")
+	_log("%s rests. Fatigue %d, recovery %d day(s)." % [str(gladiator.name), gladiator.fatigue, gladiator.injury_days])
+	state_changed.emit()
+	return {"ok": true, "message": "%s recovers." % str(gladiator.name)}
+
+
+func advance_day() -> Dictionary:
+	day += 1
+	var upkeep := upkeep_cost()
+	var paid := gold >= upkeep
+	if paid:
+		gold -= upkeep
+		_log("Day %d. Paid %d upkeep." % [day, upkeep])
+	else:
+		var shortfall := upkeep - gold
+		gold = 0
+		for fighter in scout.roster:
+			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 5, 5, 95)
+		_log("Day %d. Upkeep short by %d gold. The camp grumbles." % [day, shortfall])
+	_expire_reports()
+	for fighter in scout.roster:
+		fighter.fatigue = maxi(0, fighter.fatigue - 4)
+		if fighter.injury_days > 0:
+			fighter.injury_days -= 1
+			if fighter.injury_days == 0:
+				fighter.add_history("Recovered from injury.")
+	state_changed.emit()
+	return {"ok": true, "upkeep": upkeep, "paid": paid}
+
+
+func upkeep_cost() -> int:
+	return scout.roster.size() * UPKEEP_PER_FIGHTER
+
+
+func release_gladiator(gladiator) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the camp."}
+	lineup.erase(str(gladiator.id))
+	scout.dismiss_gladiator(gladiator)
+	reputation = maxi(0, reputation - 1)
+	_log("%s is released from the ludus." % str(gladiator.name))
+	state_changed.emit()
+	return {"ok": true, "message": "%s released. Reputation -1." % str(gladiator.name)}
+
+
+func sell_gladiator(gladiator) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the camp."}
+	var value := sell_value(gladiator)
+	gold += value
+	lineup.erase(str(gladiator.id))
+	scout.dismiss_gladiator(gladiator)
+	reputation = maxi(0, reputation - 2)
+	_log("%s is sold for %d gold." % [str(gladiator.name), value])
+	state_changed.emit()
+	return {"ok": true, "message": "%s sold for %d gold. Reputation -2." % [str(gladiator.name), value]}
+
+
+func toggle_lineup(gladiator) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the camp."}
+	var fighter_id := str(gladiator.id)
+	if lineup.has(fighter_id):
+		lineup.erase(fighter_id)
+		state_changed.emit()
+		return {"ok": true, "message": "%s leaves the lineup." % str(gladiator.name)}
+	if not gladiator.is_available():
+		return {"ok": false, "message": "That gladiator is injured or exhausted."}
+	if lineup.size() >= 4:
+		return {"ok": false, "message": "The lineup already has four fighters."}
+	lineup.append(fighter_id)
+	state_changed.emit()
+	return {"ok": true, "message": "%s joins the lineup." % str(gladiator.name)}
+
+
+func move_lineup(index: int, direction: int) -> Dictionary:
+	var target := index + direction
+	if index < 0 or index >= lineup.size() or target < 0 or target >= lineup.size():
+		return {"ok": false, "message": "That slot cannot move further."}
+	var held := lineup[index]
+	lineup[index] = lineup[target]
+	lineup[target] = held
+	state_changed.emit()
+	return {"ok": true, "message": "Lineup position changed."}
+
+
+func lineup_gladiators() -> Array[Gladiator]:
+	var result: Array[Gladiator] = []
+	for fighter_id in lineup:
+		var fighter = find_gladiator(str(fighter_id))
+		if fighter != null and fighter.is_available():
+			result.append(fighter)
+	return result
+
+
+func validate_lineup() -> Dictionary:
+	var fighters := lineup_gladiators()
+	if fighters.size() < 4:
+		return {"ok": false, "message": "Lineup needs 4 available fighters (%d/4)." % fighters.size()}
+	return {"ok": true, "message": "Lineup ready."}
+
+
+func relationship_text(gladiator) -> String:
+	var relation: Dictionary = relationships.get(str(gladiator.id), {})
+	var ally = find_gladiator(str(relation.get("ally", "")))
+	var rival = find_gladiator(str(relation.get("rival", "")))
+	var parts: Array[String] = []
+	if ally != null:
+		parts.append("Ally: " + str(ally.name))
+	if rival != null:
+		parts.append("Rival: " + str(rival.name))
+	if parts.is_empty():
+		return "No strong bonds yet."
+	var joined := ""
+	for part in parts:
+		if not joined.is_empty():
+			joined += " / "
+		joined += part
+	return joined
+
+
+func tier_status(index: int) -> Dictionary:
+	if index < 0 or index >= TOURNAMENTS.size():
+		return {}
+	var tier: Dictionary = TOURNAMENTS[index]
+	return {
+		"index": index,
+		"id": str(tier.get("id", "")),
+		"name": str(tier.get("name", "")),
+		"entry": int(tier.get("entry", 0)),
+		"purse": int(tier.get("purse", 0)),
+		"rep": int(tier.get("rep", 0)),
+		"min_rep": int(tier.get("min_rep", 0)),
+		"strength": float(tier.get("strength", 1.0)),
+		"blurb": str(tier.get("blurb", "")),
+		"unlocked": reputation >= int(tier.get("min_rep", 0)),
+	}
+
+
+func can_enter_tournament(index: int) -> Dictionary:
+	if not tournament.is_empty():
+		return {"ok": false, "message": "A tournament is already underway."}
+	var tier := tier_status(index)
+	if tier.is_empty():
+		return {"ok": false, "message": "Unknown tournament tier."}
+	if not bool(tier.get("unlocked", false)):
+		return {"ok": false, "message": "Requires %d reputation." % int(tier.get("min_rep", 0))}
+	if gold < int(tier.get("entry", 0)):
+		return {"ok": false, "message": "Entry fee is %d gold." % int(tier.get("entry", 0))}
+	var lineup_check := validate_lineup()
+	if not bool(lineup_check.get("ok", false)):
+		return lineup_check
+	return {"ok": true, "message": "Tournament entry ready."}
+
+
+func enter_tournament(index: int) -> Dictionary:
+	var check := can_enter_tournament(index)
+	if not bool(check.get("ok", false)):
+		return check
+	var tier: Dictionary = TOURNAMENTS[index]
+	var entry := int(tier.get("entry", 0))
+	gold -= entry
+	tournament = {
+		"tier_index": index,
+		"tier_name": str(tier.get("name", "")),
+		"round": 1,
+		"rounds": CHAMPION_ROUNDS,
+		"entry_paid": entry,
+	}
+	_log("Entered the %s. Entry paid: %d gold." % [str(tier.get("name", "")), entry])
+	if not _prepare_pending_match():
+		tournament = {}
+		return {"ok": false, "message": "Could not assemble the bracket."}
+	state_changed.emit()
+	return {"ok": true, "message": "%s begins. Round 1: %s." % [str(tier.get("name", "")), str(pending_match.get("enemy_name", ""))]}
+
+
+func _prepare_pending_match() -> bool:
+	var deployed := lineup_gladiators()
+	if deployed.size() < 4 or tournament.is_empty():
+		return false
+	var tier_index := int(tournament.get("tier_index", 0))
+	var tier: Dictionary = TOURNAMENTS[tier_index]
+	var round_number := int(tournament.get("round", 1))
+	var strength := float(tier.get("strength", 1.0)) + (round_number - 1) * 0.05
+	var enemies := _generate_enemies(strength)
+	pending_match = {
+		"tier_index": tier_index,
+		"tier_name": str(tier.get("name", "")),
+		"round": round_number,
+		"rounds": CHAMPION_ROUNDS,
+		"purse": int(tier.get("purse", 0)),
+		"enemy_name": str(ENEMY_NAMES[_rng.randi_range(0, ENEMY_NAMES.size() - 1)]),
+		"player": deployed.duplicate(),
+		"enemy": enemies,
+	}
+	return true
+
+
+func prepare_pending_match() -> Dictionary:
+	if tournament.is_empty():
+		return {"ok": false, "message": "No tournament is underway."}
+	if not pending_match.is_empty():
+		return {"ok": true, "message": "The next bout is ready."}
+	var lineup_check := validate_lineup()
+	if not bool(lineup_check.get("ok", false)):
+		return lineup_check
+	if not _prepare_pending_match():
+		return {"ok": false, "message": "Could not assemble the next bout."}
+	state_changed.emit()
+	return {"ok": true, "message": "Next bout ready: " + str(pending_match.get("enemy_name", ""))}
+
+
+func _generate_enemies(strength: float) -> Array[Gladiator]:
+	var region_id := str(RegionsData.REGION_ORDER[_rng.randi_range(0, RegionsData.REGION_ORDER.size() - 1)])
+	var temp_scout = ScoutManagerScript.new(_rng.randi_range(1, 999999))
+	temp_scout.select_region(region_id)
+	var batch: Array = temp_scout.scout(4)
+	var roles := ["Iron Wall", "Reaper", "Viper", "Harrier"]
+	var result: Array[Gladiator] = []
+	for index in batch.size():
+		var enemy = batch[index]
+		enemy.id = "opp_%d_%d" % [_enemy_serial, index]
+		enemy.role = str(roles[index % roles.size()])
+		for stat_id in GladiatorScript.STAT_KEYS:
+			enemy.stats[stat_id] = clampi(int(enemy.get_stat(stat_id) * strength) + _rng.randi_range(-2, 3), 20, 96)
+		enemy.add_history("Entered the arena for %s." % str(ENEMY_NAMES[0]))
+		result.append(enemy)
+	_enemy_serial += 1
+	return result
+
+
+func resolve_match(combat_result: Dictionary) -> Dictionary:
+	var won := bool(combat_result.get("player_won", false))
+	var player_entries: Array = combat_result.get("player", [])
+	var dead_names: Array[String] = []
+	var dead_fighters: Array = []
+	for entry in player_entries:
+		var fighter = find_gladiator(str(entry.get("id", "")))
+		if fighter == null:
+			continue
+		fighter.fights += 1
+		fighter.kills += int(entry.get("kills", 0))
+		fighter.fatigue = clampi(fighter.fatigue + 12 + int(entry.get("damage", 0)) / 12, 0, 100)
+		if won:
+			fighter.wins += 1
+			fighter.stats["mor"] = clampi(fighter.get_stat("mor") + 3, 5, 95)
+			fighter.add_history("Won a bracket bout on day %d." % day)
+		else:
+			fighter.losses += 1
+			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 3, 5, 95)
+			fighter.add_history("Lost a bracket bout on day %d." % day)
+		if not bool(entry.get("alive", true)):
+			fighter.alive = false
+			fighter.add_history("Fell in the arena.")
+			dead_names.append(str(fighter.name))
+			dead_fighters.append(fighter)
+			_record_fallen(fighter, "Killed in the arena")
+			lineup.erase(str(fighter.id))
+			scout.dismiss_gladiator(fighter)
+			continue
+		var hp_ratio := float(entry.get("hp", 0)) / maxf(float(entry.get("max_hp", 1)), 1.0)
+		if hp_ratio < 0.35 and _rng.randf() < 0.4:
+			var injury := str(INJURY_POOL[_rng.randi_range(0, INJURY_POOL.size() - 1)])
+			fighter.add_injury(injury, _rng.randi_range(2, 5))
+			if _rng.randf() < 0.45:
+				fighter.scars.append("Arena scar")
+	_apply_locker_room_aftermath(dead_fighters, won)
+
+	var summary := {
+		"won": won,
+		"enemy_name": str(combat_result.get("enemy_name", "")),
+		"intensity": int(combat_result.get("intensity", 0)),
+		"dead": dead_names,
+		"purse": 0,
+		"champion": false,
+		"message": "",
+	}
+	if won:
+		_handle_tournament_win(summary)
+	else:
+		reputation = maxi(0, reputation - 1)
+		var outcome := str(combat_result.get("outcome", "defeat"))
+		var suffix := "The crowd spared them." if outcome == "surrender_spared" else "The bracket is over."
+		summary["message"] = "Defeat against %s. %s" % [str(summary["enemy_name"]), suffix]
+		tournament = {}
+		pending_match = {}
+		_log(str(summary["message"]))
+	match_history.append({
+		"day": day,
+		"enemy": str(summary["enemy_name"]),
+		"won": won,
+		"intensity": int(summary["intensity"]),
+		"deaths": dead_names.duplicate(),
+		"purse": int(summary["purse"]),
+	})
+	advance_day()
+	state_changed.emit()
+	return summary
+
+
+func _handle_tournament_win(summary: Dictionary) -> void:
+	if tournament.is_empty():
+		summary["message"] = "Victory against %s." % str(summary["enemy_name"])
+		return
+	var tier_index := int(tournament.get("tier_index", 0))
+	var tier: Dictionary = TOURNAMENTS[tier_index]
+	var round_number := int(tournament.get("round", 1))
+	var round_purse := int(int(tier.get("purse", 0)) / 4)
+	gold += round_purse
+	reputation += int(tier.get("rep", 1))
+	summary["purse"] = round_purse
+	if round_number >= CHAMPION_ROUNDS:
+		var champion_bonus := int(tier.get("purse", 0))
+		gold += champion_bonus
+		summary["purse"] = round_purse + champion_bonus
+		summary["champion"] = true
+		championships += 1
+		summary["message"] = "%s champions! Purse: %d gold." % [str(tier.get("name", "")), int(summary["purse"])]
+		tournament = {}
+		pending_match = {}
+	else:
+		tournament["round"] = round_number + 1
+		pending_match = {}
+		var next_prepared := _prepare_pending_match()
+		if next_prepared:
+			summary["message"] = "Victory against %s. %d gold. Round %d awaits: %s." % [
+				str(summary["enemy_name"]),
+				round_purse,
+				int(tournament.get("round", 2)),
+				str(pending_match.get("enemy_name", "")),
+			]
+		else:
+			summary["message"] = "Victory against %s. %d gold. Round %d needs four healthy fighters in the lineup." % [
+				str(summary["enemy_name"]),
+				round_purse,
+				int(tournament.get("round", 2)),
+			]
+	_log(str(summary["message"]))
+
+
+func _apply_locker_room_aftermath(dead_fighters: Array, won: bool) -> void:
+	for fighter in scout.roster:
+		var morale_delta := 2 if won else -2
+		for lost in dead_fighters:
+			var relation: Dictionary = relationships.get(str(fighter.id), {})
+			if str(relation.get("ally", "")) == str(lost.id):
+				morale_delta -= 6
+			elif str(relation.get("rival", "")) == str(lost.id):
+				morale_delta -= 1
+			else:
+				morale_delta -= 4
+			fighter.add_history("Mourned %s." % str(lost.name))
+		fighter.stats["mor"] = clampi(fighter.get_stat("mor") + morale_delta, 5, 95)
+
+
+func _record_fallen(fighter, cause: String) -> void:
+	memorial.append({
+		"name": str(fighter.name),
+		"role": str(fighter.role),
+		"region": RegionsData.region_name(str(fighter.region)),
+		"wins": fighter.wins,
+		"kills": fighter.kills,
+		"day": day,
+		"cause": cause,
+	})
+
+
+func _find_by_name(gladiator_name: String):
+	for fighter in scout.roster:
+		if str(fighter.name) == gladiator_name:
+			return fighter
+	return null
+
+
+func _assign_relationship(gladiator) -> void:
+	if str(gladiator.id) in relationships or scout.roster.size() < 2:
+		return
+	var others: Array = []
+	for fighter in scout.roster:
+		if str(fighter.id) != str(gladiator.id):
+			others.append(fighter)
+	if others.is_empty():
+		return
+	var ally = others[_rng.randi_range(0, others.size() - 1)]
+	var rivals: Array = others.filter(func(item): return item != ally)
+	var rival = null
+	if not rivals.is_empty():
+		rival = rivals[_rng.randi_range(0, rivals.size() - 1)]
+	relationships[str(gladiator.id)] = {
+		"ally": str(ally.id),
+		"rival": str(rival.id) if rival != null else "",
+	}
+
+
+func _expire_reports() -> void:
+	var expired: Array = []
+	for fighter in scout.recruits.duplicate():
+		var expiry := int(report_expiry.get(str(fighter.id), day + REPORT_DAYS))
+		if day >= expiry:
+			expired.append(fighter)
+	for fighter in expired:
+		scout.discard_recruit(fighter)
+		report_expiry.erase(str(fighter.id))
+		_log("%s's scout report expires." % str(fighter.name))
+
+
+func recent_log(count: int = 6) -> Array[String]:
+	var start := maxi(0, log_entries.size() - count)
+	return log_entries.slice(start)
+
+
+func _log(text: String) -> void:
+	var line := "[Day %d] %s" % [day, text]
+	log_entries.append(line)
+	if log_entries.size() > 80:
+		log_entries.pop_front()
+	log_added.emit(line)
+
+
+func _on_scout_changed() -> void:
+	state_changed.emit()

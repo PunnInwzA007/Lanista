@@ -99,6 +99,22 @@ func roster_size() -> int:
 	return roster.size()
 
 
+func discard_recruit(gladiator: Gladiator) -> bool:
+	if gladiator == null or not recruits.has(gladiator):
+		return false
+	recruits.erase(gladiator)
+	recruits_changed.emit()
+	return true
+
+
+func dismiss_gladiator(gladiator: Gladiator) -> bool:
+	if gladiator == null or not roster.has(gladiator):
+		return false
+	roster.erase(gladiator)
+	roster_changed.emit()
+	return true
+
+
 func _make_id() -> String:
 	var new_id := "g%03d" % _next_id
 	_next_id += 1

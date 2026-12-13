@@ -115,7 +115,7 @@ func _build_controls() -> Control:
 		button.tooltip_text = str(data.get("blurb", ""))
 		button.focus_mode = Control.FOCUS_ALL
 		UI.style_region_button(button)
-		button.toggled.connect(_on_region_toggled.bind(region_id))
+		button.pressed.connect(_on_region_pressed.bind(region_id))
 		region_row.add_child(button)
 		_region_buttons[region_id] = button
 	body.add_child(region_row)
@@ -389,9 +389,8 @@ func _refresh_roster() -> void:
 		_roster_list.add_child(_make_roster_card(gladiator))
 
 
-func _on_region_toggled(toggled_on: bool, region_id: String) -> void:
-	if not toggled_on:
-		return
+func _on_region_pressed(region_id: String) -> void:
+	_region_buttons[region_id].set_pressed_no_signal(true)
 	if not _manager.select_region(region_id):
 		_set_status("That region is unavailable.", "warning")
 		return

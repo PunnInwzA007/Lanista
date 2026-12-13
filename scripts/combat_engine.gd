@@ -1,0 +1,583 @@
+class_name CombatEngine
+extends RefCounted
+
+## 4v4 arena auto-battler. The UI advances one round at a time so Surrender
+## can interrupt the fight. Every active fighter keeps non-zero hit/crit odds.
+
+const MAX_ROUNDS := 30
+const POSITIONS := ["Front", "Front", "Mid", "Back"]
+const ROLE_PEAKS := {
+	"Iron Wall": "WALL OF SHIELDS",
+	"Reaper": "REAPER'S MARK",
+	"Viper": "VIPER STRIKE",
+	"Harrier": "HARRIER'S HUNT",
+}
+const INJURY_NAMES := ["Deep cut", "Cracked ribs", "Torn shoulder", "Bad knee", "Concussion"]
+
+
+class Combatant:
+	var gladiator
+	var side: String
+	var slot: int
+	var position: String
+	var max_hp: int
+	var hp: int
+	var guard: int = 0
+	var bleed: int = 0
+	var alive: bool = true
+	var damage_done: int = 0
+	var hits: int = 0
+	var crits: int = 0
+	var kills: int = 0
+
+	func _init(source, team_side: String, index: int) -> void:
+		gladiator = source
+		side = team_side
+		slot = index
+		position = ["Front", "Front", "Mid", "Back"][index]
+		max_hp = int(62 + gladiator.get_stat("vit") * 1.15 + gladiator.get_stat("str") * 0.35)
+		hp = max_hp
+
+	func is_active() -> bool:
+		return alive and hp > 0
+
+	func hp_ratio() -> float:
+		return float(maxi(hp, 0)) / float(maxi(max_hp, 1))
+
+
+var player_team: Array = []
+var enemy_team: Array = []
+var match_log: Array[Dictionary] = []
+var highlights: Array[Dictionary] = []
+var intensity: float = 10.0
+var round_number: int = 0
+var is_finished: bool = false
+var surrender_used: bool = false
+var enemy_name: String = "Challengers"
+var result: Dictionary = {}
+
+var _rng := RandomNumberGenerator.new()
+var _thumb: String = ""
+
+
+func _init(seed_value: int = 0) -> void:
+	if seed_value == 0:
+		_rng.randomize()
+	else:
+		_rng.seed = seed_value
+
+
+func setup(player_gladiators: Array, enemy_gladiators: Array, opponent_name: String = "Challengers") -> bool:
+	if player_gladiators.size() < 4 or enemy_gladiators.size() < 4:
+		return false
+	player_team.clear()
+	enemy_team.clear()
+	match_log.clear()
+	highlights.clear()
+	is_finished = false
+	surrender_used = false
+	_thumb = ""
+	result = {}
+	round_number = 0
+	intensity = 10.0
+	enemy_name = opponent_name
+	for index in 4:
+		if player_gladiators[index] == null or enemy_gladiators[index] == null:
+			return false
+		player_team.append(Combatant.new(player_gladiators[index], "player", index))
+		enemy_team.append(Combatant.new(enemy_gladiators[index], "enemy", index))
+	return true
+
+
+func start() -> void:
+	match_log.clear()
+	highlights.clear()
+	if player_team.is_empty() or enemy_team.is_empty():
+		_finish("invalid", false)
+		return
+	_push_event([], "The gate rises. Four enter the sand.", "system")
+	_push_event([], "%s versus %s." % [_team_label("player"), enemy_name], "system")
+
+
+func advance_round() -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	if is_finished:
+		return events
+	round_number += 1
+	intensity = clampf(intensity + _rng.randf_range(0.5, 2.0), 0.0, 100.0)
+	_push_event(events, "-- ROUND %d --" % round_number, "system")
+
+	for team_index in 2:
+		var team: Array = player_team if team_index == 0 else enemy_team
+		for combatant in team:
+			combatant.guard = 0
+			if combatant.is_active() and combatant.bleed > 0:
+				var bleed_damage := mini(combatant.bleed, combatant.hp)
+				combatant.hp -= bleed_damage
+				combatant.bleed = maxi(0, combatant.bleed - 2)
+				_push_event(events, "%s bleeds for %d." % [_name_of(combatant), bleed_damage], "enemy")
+				if combatant.hp <= 0:
+					combatant.alive = false
+					_push_event(events, "%s collapses from blood loss." % _name_of(combatant), "death", true, "BLEED OUT")
+	if _team_active("player") == 0 or _team_active("enemy") == 0:
+		var player_down := _team_active("player") == 0
+		var enemy_down := _team_active("enemy") == 0
+		if player_down and enemy_down:
+			_finish("draw", false)
+		elif enemy_down:
+			_finish("victory", true)
+		else:
+			_finish("defeat", false)
+		return events
+
+	var order: Array = []
+	for combatant in _all_active():
+		order.append({
+			"combatant": combatant,
+			"initiative": combatant.gladiator.get_stat("agi") + combatant.gladiator.get_stat("mor") * 0.25 + _rng.randf_range(0.0, 12.0),
+		})
+	order.sort_custom(func(a, b): return a["initiative"] > b["initiative"])
+
+	for entry in order:
+		if is_finished:
+			break
+		var actor = entry["combatant"]
+		if not actor.is_active():
+			continue
+		if _team_active(_opposing(actor.side)) == 0 or _team_active(actor.side) == 0:
+			break
+		_take_action(actor, events)
+		_check_finish(events)
+	if not is_finished and round_number >= MAX_ROUNDS:
+		_finish_by_points(events)
+	return events
+
+
+func surrender() -> Dictionary:
+	if is_finished:
+		return result
+	surrender_used = true
+	intensity = clampf(intensity + 14.0, 0.0, 100.0)
+	var thumb_up_chance := clampf(0.78 - intensity * 0.006, 0.15, 0.8)
+	var spare := _rng.randf() < thumb_up_chance
+	var events: Array[Dictionary] = []
+	for combatant in player_team:
+		if spare:
+			combatant.alive = true
+			combatant.hp = maxi(1, combatant.hp)
+			combatant.bleed = 0
+		else:
+			combatant.hp = 0
+			combatant.alive = false
+	_thumb = "up" if spare else "down"
+	if spare:
+		_push_event(events, "The lanista raises a hand. The crowd turns thumbs up. All four leave the sand alive, but the loss stands.", "highlight", true, "THUMB UP")
+	else:
+		_push_event(events, "The crowd turns thumbs down. The gate does not open for the fallen.", "highlight", true, "THUMB DOWN")
+	_finish("surrender_spared" if spare else "surrender_executed", false)
+	result["surrender"] = true
+	result["thumb"] = _thumb
+	result["thumb_up_chance"] = snappedf(thumb_up_chance, 0.01)
+	return result
+
+
+func get_team_state(side: String) -> Array[Dictionary]:
+	var team: Array = player_team if side == "player" else enemy_team
+	var state: Array[Dictionary] = []
+	for combatant in team:
+		state.append({
+			"id": combatant.gladiator.id,
+			"name": combatant.gladiator.name,
+			"role": combatant.gladiator.role,
+			"position": combatant.position,
+			"hp": maxi(combatant.hp, 0),
+			"max_hp": combatant.max_hp,
+			"alive": combatant.is_active(),
+			"kills": combatant.kills,
+			"damage": combatant.damage_done,
+			"bleed": combatant.bleed,
+		})
+	return state
+
+
+func get_intensity() -> int:
+	return int(round(intensity))
+
+
+func _take_action(actor, events: Array[Dictionary]) -> void:
+	var role := str(actor.gladiator.role)
+	var peak := _rng.randf() < _peak_chance(actor)
+	var peak_title := str(ROLE_PEAKS.get(role, "PEAK PLAY")) if peak else ""
+
+	if role == "Iron Wall" and not peak and _rng.randf() < _chance(0.24 + actor.gladiator.get_stat("mor") * 0.001):
+		actor.guard = 1
+		intensity = clampf(intensity + 1.0, 0.0, 100.0)
+		_push_event(events, "%s plants a shield and weathers the storm." % _name_of(actor), "guard")
+		return
+
+	var target = _choose_target(actor)
+	if target == null:
+		return
+	var chaos := _chaos_factor()
+	var hit_chance := _hit_chance(actor, target)
+	if _rng.randf() > clampf(hit_chance * chaos, 0.03, 0.97):
+		_push_event(events, "%s slips aside %s's strike." % [_name_of(target), _name_of(actor)], "miss")
+		intensity = clampf(intensity + 0.5, 0.0, 100.0)
+		return
+
+	var damage := _roll_damage(actor, target, peak)
+	var crit := _rng.randf() < _crit_chance(actor, chaos)
+	if crit:
+		damage = int(round(damage * _rng.randf_range(1.55, 2.2)))
+		actor.crits += 1
+		intensity = clampf(intensity + 3.5, 0.0, 100.0)
+
+	if peak:
+		match role:
+			"Iron Wall":
+				actor.guard = 1
+				damage += 4
+			"Reaper":
+				damage = int(round(damage * 1.3))
+			"Viper":
+				target.bleed = maxi(target.bleed, 5)
+			"Harrier":
+				damage += 6
+		peak_title = str(ROLE_PEAKS.get(role, "PEAK PLAY"))
+
+	var trait_title := _trait_peak(actor, peak or crit)
+	if trait_title != "":
+		peak_title = trait_title
+
+	var applied := _apply_damage(actor, target, damage, peak_title)
+	if not applied.get("hit", false):
+		return
+
+	var target_name: String = applied.get("target_name", _name_of(target))
+	var amount: int = int(applied.get("amount", damage))
+	var killed: bool = bool(applied.get("killed", false))
+	var event_title := peak_title
+	if killed:
+		if target.hp <= 0 and applied.get("overkill", false) and peak_title == "":
+			event_title = "HEART SHOT"
+		elif peak_title == "":
+			event_title = "KILL"
+	elif crit and amount >= int(target.max_hp * 0.3) and peak_title == "":
+		event_title = "BRUTAL CRIT"
+	var is_highlight := event_title != "" or amount >= int(target.max_hp * 0.35)
+	_push_event(
+		events,
+		"%s hits %s for %d%s." % [
+			_name_of(actor),
+			target_name,
+			amount,
+			" in a devastating blow" if crit else "",
+		],
+		"crit" if crit else "hit",
+		is_highlight,
+		event_title,
+		{"amount": amount, "target_side": target.side, "crit": crit}
+	)
+	if peak:
+		intensity = clampf(intensity + 5.0, 0.0, 100.0)
+	if killed:
+		actor.kills += 1
+		intensity = clampf(intensity + 8.0, 0.0, 100.0)
+		_push_event(events, "%s falls. %s claims the kill." % [target_name, _name_of(actor)], "death", true, event_title if event_title != "" else "KILL")
+		if str(actor.gladiator.role) == "Showman" or actor.gladiator.has_trait("Showman"):
+			intensity = clampf(intensity + 4.0, 0.0, 100.0)
+
+
+func _apply_damage(attacker, target, damage: int, peak_title: String) -> Dictionary:
+	if target.side != attacker.side and target.position != "Front":
+		var wall = _find_bodyguard(target.side, target)
+		if wall != null and _rng.randf() < 0.18:
+			target = wall
+	if target.guard > 0:
+		damage = int(round(damage * 0.55))
+		target.guard = 0
+	damage = maxi(1, damage)
+	var before: int = target.hp
+	var overkill: bool = before >= target.max_hp * 0.9 and damage >= target.max_hp
+	target.hp -= damage
+	attacker.damage_done += damage
+	attacker.hits += 1
+	var killed: bool = target.hp <= 0
+	if killed:
+		target.hp = 0
+		target.alive = false
+	return {
+		"hit": true,
+		"amount": damage,
+		"killed": killed,
+		"overkill": overkill,
+		"target_name": _name_of(target),
+	}
+
+
+func _choose_target(attacker):
+	var foes := _living(_opposing(attacker.side))
+	if foes.is_empty():
+		return null
+	var role := str(attacker.gladiator.role)
+	var pool: Array = []
+	match role:
+		"Iron Wall":
+			pool = _filter_position(foes, "Front")
+		"Reaper":
+			foes.sort_custom(func(a, b): return a.hp < b.hp)
+			pool = foes.slice(0, mini(2, foes.size()))
+		"Viper":
+			if _rng.randf() < 0.5:
+				pool = _filter_positions(foes, ["Back", "Mid"])
+		"Harrier":
+			if _rng.randf() < 0.55:
+				pool = _filter_position(foes, "Back")
+	if pool.is_empty():
+		pool = foes
+	return pool[_rng.randi_range(0, pool.size() - 1)]
+
+
+func _find_bodyguard(side: String, protected):
+	var team: Array = player_team if side == "player" else enemy_team
+	for combatant in team:
+		if combatant == protected or not combatant.is_active():
+			continue
+		if str(combatant.gladiator.role) == "Iron Wall":
+			return combatant
+	return null
+
+
+func _filter_position(foes: Array, position: String) -> Array:
+	var result: Array = []
+	for foe in foes:
+		if foe.position == position:
+			result.append(foe)
+	return result
+
+
+func _filter_positions(foes: Array, positions: Array) -> Array:
+	var result: Array = []
+	for foe in foes:
+		if foe.position in positions:
+			result.append(foe)
+	return result
+
+
+func _hit_chance(attacker, target) -> float:
+	var base: float = 0.60
+	base += (attacker.gladiator.get_stat("skl") - target.gladiator.get_stat("agi")) * 0.005
+	base += attacker.gladiator.get_stat("mor") * 0.001
+	match str(attacker.gladiator.role):
+		"Viper":
+			base += 0.06
+		"Harrier":
+			base += 0.04
+		"Iron Wall":
+			base -= 0.03
+	match target.position:
+		"Front":
+			base += 0.04
+		"Back":
+			base -= 0.08
+	return clampf(base, 0.04, 0.96)
+
+
+func _crit_chance(attacker, chaos: float) -> float:
+	var base: float = 0.05 + attacker.gladiator.get_stat("skl") * 0.0018 + attacker.gladiator.get_stat("agi") * 0.0012
+	if str(attacker.gladiator.role) == "Viper":
+		base += 0.06
+	if str(attacker.gladiator.role) == "Reaper":
+		base += 0.03
+	return clampf(base * chaos, 0.03, 0.58)
+
+
+func _roll_damage(attacker, target, peak: bool) -> int:
+	var base: float = 6.0 + attacker.gladiator.get_stat("str") * 0.17 + attacker.gladiator.get_stat("skl") * 0.07
+	match str(attacker.gladiator.role):
+		"Iron Wall":
+			base *= 0.78
+		"Reaper":
+			base *= 1.24
+		"Viper":
+			base *= 0.98
+		"Harrier":
+			base *= 0.9
+	if attacker.position == "Front":
+		base *= 1.05
+	elif attacker.position == "Back":
+		base *= 0.9
+	if target.position == "Back":
+		base *= 0.92
+	if target.gladiator.get_stat("vit") > 60:
+		base *= 0.95
+	if peak:
+		base *= 1.12
+	return maxi(1, int(round(base + _rng.randf_range(-2.0, 3.0))))
+
+
+func _chaos_factor() -> float:
+	var roll := _rng.randf()
+	if roll < 0.06:
+		return _rng.randf_range(0.55, 1.55)
+	if roll < 0.22:
+		return _rng.randf_range(0.8, 1.25)
+	return _rng.randf_range(0.93, 1.08)
+
+
+func _peak_chance(actor) -> float:
+	return clampf(0.05 + actor.gladiator.get_stat("mor") * 0.0008, 0.05, 0.14)
+
+
+func _trait_peak(actor, dramatic: bool) -> String:
+	if not dramatic:
+		return ""
+	for trait_name in ["Showman", "Lucky", "Grim", "Opportunist", "Iron Jaw"]:
+		if actor.gladiator.has_trait(trait_name) and _rng.randf() < 0.3:
+			return "TRAIT PEAK: " + trait_name.to_upper()
+	return ""
+
+
+func _chance(value: float) -> float:
+	return clampf(value, 0.03, 0.97)
+
+
+func _check_finish(events: Array[Dictionary]) -> void:
+	if _team_active("enemy") == 0:
+		_finish("victory", true)
+	elif _team_active("player") == 0:
+		_finish("defeat", false)
+
+
+func _finish_by_points(events: Array[Dictionary]) -> void:
+	var player_hp := _team_hp_ratio("player")
+	var enemy_hp := _team_hp_ratio("enemy")
+	if is_equal_approx(player_hp, enemy_hp):
+		_finish("draw", false)
+	else:
+		_finish("timeout", player_hp > enemy_hp)
+
+
+func _finish(outcome: String, player_won: bool) -> void:
+	if is_finished:
+		return
+	is_finished = true
+	var closing := "The arena erupts."
+	if not player_won:
+		if outcome == "surrender_spared":
+			closing = "The crowd has spoken. The gate opens."
+		elif outcome == "draw":
+			closing = "The bout ends with no victor."
+		else:
+			closing = "The sand drinks its due."
+	_push_event([], "%s ends. %s" % [
+		"Victory" if player_won else ("Draw" if outcome == "draw" else "Defeat"),
+		closing,
+	], "system")
+	var player_dead: Array[String] = []
+	var enemy_dead: Array[String] = []
+	for combatant in player_team:
+		if not combatant.is_active():
+			player_dead.append(str(combatant.gladiator.id))
+	for combatant in enemy_team:
+		if not combatant.is_active():
+			enemy_dead.append(str(combatant.gladiator.id))
+	result = {
+		"outcome": outcome,
+		"player_won": player_won,
+		"rounds": round_number,
+		"intensity": get_intensity(),
+		"surrender": surrender_used,
+		"thumb": _thumb,
+		"enemy_name": enemy_name,
+		"player_dead_ids": player_dead,
+		"enemy_dead_ids": enemy_dead,
+		"player": _team_payload(player_team),
+		"enemy": _team_payload(enemy_team),
+		"log": match_log.duplicate(true),
+		"highlights": highlights.duplicate(true),
+	}
+
+
+func _team_payload(team: Array) -> Array[Dictionary]:
+	var payload: Array[Dictionary] = []
+	for combatant in team:
+		payload.append({
+			"id": str(combatant.gladiator.id),
+			"name": str(combatant.gladiator.name),
+			"role": str(combatant.gladiator.role),
+			"position": combatant.position,
+			"hp": maxi(combatant.hp, 0),
+			"max_hp": combatant.max_hp,
+			"alive": combatant.is_active(),
+			"kills": combatant.kills,
+			"damage": combatant.damage_done,
+			"hits": combatant.hits,
+			"crits": combatant.crits,
+		})
+	return payload
+
+
+func _team_active(side: String) -> int:
+	var count := 0
+	var team: Array = player_team if side == "player" else enemy_team
+	for combatant in team:
+		if combatant.is_active():
+			count += 1
+	return count
+
+
+func _team_hp_ratio(side: String) -> float:
+	var team: Array = player_team if side == "player" else enemy_team
+	var total := 0.0
+	for combatant in team:
+		total += combatant.hp_ratio()
+	return total / maxf(team.size(), 1)
+
+
+func _all_active() -> Array:
+	var result: Array = []
+	for combatant in player_team + enemy_team:
+		if combatant.is_active():
+			result.append(combatant)
+	return result
+
+
+func _living(side: String) -> Array:
+	var result: Array = []
+	var team: Array = player_team if side == "player" else enemy_team
+	for combatant in team:
+		if combatant.is_active():
+			result.append(combatant)
+	return result
+
+
+func _opposing(side: String) -> String:
+	return "enemy" if side == "player" else "player"
+
+
+func _team_label(side: String) -> String:
+	if side == "player":
+		return "Your ludus"
+	return enemy_name
+
+
+func _name_of(combatant) -> String:
+	return str(combatant.gladiator.name)
+
+
+func _push_event(events: Array[Dictionary], text: String, tone: String = "normal", highlight: bool = false, title: String = "", extra: Dictionary = {}) -> Dictionary:
+	var event := {
+		"text": text,
+		"tone": tone,
+		"highlight": highlight,
+		"title": title,
+		"round": round_number,
+	}
+	event.merge(extra, true)
+	match_log.append(event)
+	events.append(event)
+	if highlight:
+		highlights.append(event)
+		intensity = clampf(intensity + 2.0, 0.0, 100.0)
+	return event

@@ -16,7 +16,27 @@ const STAT_KEYS := ["str", "agi", "vit", "skl", "mor"]
 @export var traits: Array[String] = []
 @export var scars: Array[String] = []
 @export var history: Array[String] = []
+@export var fatigue: int = 0
+@export var injuries: Array[String] = []
+@export var injury_days: int = 0
+@export var alive: bool = true
+@export var fights: int = 0
+@export var wins: int = 0
+@export var losses: int = 0
+@export var kills: int = 0
 
+
+func is_available() -> bool:
+	return alive and injury_days <= 0 and fatigue < 90
+
+
+func add_injury(injury: String, recovery_days: int) -> void:
+	if injury.is_empty():
+		return
+	if not injuries.has(injury):
+		injuries.append(injury)
+	injury_days = maxi(injury_days, recovery_days)
+	add_history("Suffered %s." % injury.to_lower())
 
 func add_history(entry: String) -> void:
 	if entry.is_empty():

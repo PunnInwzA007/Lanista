@@ -87,10 +87,12 @@ func _validate_ui() -> void:
 	var britain := _find_button("Britain")
 	_expect(britain != null, "Britain button exists")
 	if britain != null:
-		britain.button_pressed = true
+		britain.pressed.emit()
 		await process_frame
 	_expect(manager.selected_region == "britain", "Britain button selects region")
 	_expect(manager.recruits.is_empty(), "region change clears stale pool")
+	var hint_label: Label = scene.get("_region_hint")
+	_expect(hint_label != null and "misted northern isles" in hint_label.text, "region hint updates")
 
 	var scout_button := _find_button_prefix("Scout Britain")
 	_expect(scout_button != null, "scout button labels selected region")
