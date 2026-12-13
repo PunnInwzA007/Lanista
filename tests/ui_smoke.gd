@@ -53,6 +53,35 @@ func _run() -> void:
 		if handbook_popup != null:
 			handbook_popup.hide()
 		await process_frame
+	var circuit_button := _find_button("CIRCUIT")
+	_expect(circuit_button != null, "circuit button exists")
+	if circuit_button != null:
+		circuit_button.pressed.emit()
+		await process_frame
+		var circuit_popup = camp_scene.get("_circuit_popup")
+		_expect(circuit_popup != null and circuit_popup.visible, "circuit standings open")
+		await _capture("circuit_popup")
+		if circuit_popup != null:
+			circuit_popup.hide()
+		await process_frame
+	var facilities_button := _find_button("FACILITIES")
+	_expect(facilities_button != null, "facilities button exists")
+	if facilities_button != null:
+		facilities_button.pressed.emit()
+		await process_frame
+		var facilities_popup = camp_scene.get("_facilities_popup")
+		_expect(facilities_popup != null and facilities_popup.visible, "facility upgrades open")
+		await _capture("facilities_popup")
+		var upgrade_button := _find_button_prefix("UPGRADE")
+		_expect(upgrade_button != null, "facility upgrade control exists")
+		if upgrade_button != null:
+			upgrade_button.pressed.emit()
+			await process_frame
+			_expect(camp.facility_level("training_yard") == 1, "facility upgrade purchased in UI")
+			facilities_popup = camp_scene.get("_facilities_popup")
+		if facilities_popup != null:
+			facilities_popup.hide()
+		await process_frame
 	var calendar_button := _find_button("CALENDAR")
 	_expect(calendar_button != null, "calendar button exists")
 	if calendar_button != null:
@@ -93,10 +122,15 @@ func _run() -> void:
 	await _capture("match_start")
 	var engine = match_scene.get("_engine")
 	_expect(engine != null, "engine exists")
+	_expect(camp.pending_match.get("arena", {}).size() > 0, "pending bout has arena condition")
+	_expect(match_scene.get("_arena_label") != null and "ARENA" in match_scene.get("_arena_label").text, "arena condition shown")
+	_expect(match_scene.get("_favor_label") != null, "crowd favor display exists")
 	match_scene._intermission = 0.0
+	var logged_before_round: int = int(match_scene._logged_events)
 	match_scene._begin_round()
 	_expect(match_scene._event_queue.size() > 1, "round events are queued for pacing")
-	_expect(match_scene._logged_events <= 2, "round events are not dumped at once")
+	_expect(match_scene._logged_events <= logged_before_round + 2, "round events are not dumped at once")
+	_expect(match_scene.get("_favor_label").text.length() > 0, "crowd favor updates")
 	for queued_event in match_scene._event_queue:
 		if queued_event.has("target_id"):
 			var target_id := str(queued_event.get("target_id", ""))
@@ -172,6 +206,15 @@ func _run() -> void:
 			await process_frame
 			_expect(current_scene != null and current_scene.name == "CampScreen", "return transitions to camp")
 			await _capture("camp_returned")
+			var returned_circuit := _find_button("CIRCUIT")
+			if returned_circuit != null:
+				returned_circuit.pressed.emit()
+				await process_frame
+				await _capture("circuit_popup_after")
+				var returned_popup = current_scene.get("_circuit_popup")
+				if returned_popup != null:
+					returned_popup.hide()
+				await process_frame
 		if current_scene != null:
 			current_scene.queue_free()
 			current_scene = null

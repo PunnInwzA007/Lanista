@@ -15,9 +15,14 @@ func _run() -> void:
 	scout.select_region("germania")
 	var enemy: Array = scout.scout(4).duplicate()
 	var engine = CombatEngineScript.new(123)
-	var ok: bool = engine.setup(player, enemy, "Rhine Wolves")
+	var arena := ArenaConditions.get_condition("blood_slick")
+	var ok: bool = engine.setup(player, enemy, "Rhine Wolves", arena)
 	if not ok:
 		printerr("COMBAT CHECK: FAIL setup")
+		quit(1)
+		return
+	if str(engine.get_arena_condition().get("id", "")) != "blood_slick":
+		printerr("COMBAT CHECK: FAIL arena condition")
 		quit(1)
 		return
 	engine.start()
@@ -46,12 +51,18 @@ func _run() -> void:
 		quit(1)
 		return
 	var result: Dictionary = engine.result
-	print("COMBAT CHECK: outcome=%s rounds=%d intensity=%d dead=%d tactic=%s" % [
+	if not result.has("arena") or not result.has("crowd_favor"):
+		printerr("COMBAT CHECK: FAIL arena/favor result missing")
+		quit(1)
+		return
+	print("COMBAT CHECK: outcome=%s rounds=%d intensity=%d dead=%d tactic=%s arena=%s favor=%d" % [
 		result.get("outcome", "?"),
 		result.get("rounds", -1),
 		result.get("intensity", -1),
 		result.get("player_dead_ids", []).size(),
 		result.get("player_tactic", "?"),
+		result.get("arena", {}).get("name", "?"),
+		result.get("crowd_favor", 0),
 	])
 	var second = CombatEngineScript.new(321)
 	second.setup(player, enemy, "Test")
@@ -96,4 +107,19 @@ func _run() -> void:
 		quit(1)
 		return
 	print("COMBAT CHECK: normal defeat has no thumb roll")
+	var surge_engine = CombatEngineScript.new(999)
+	surge_engine.setup(player, enemy, "Surge Test")
+	surge_engine.start()
+	var surge_events: Array[Dictionary] = []
+	surge_engine._shift_favor(55.0, surge_events)
+	var surge_seen := false
+	for event in surge_events:
+		if str(event.get("title", "")) == "CROWD SURGE":
+			surge_seen = true
+			break
+	if not surge_seen:
+		printerr("COMBAT CHECK: FAIL crowd surge highlight missing")
+		quit(1)
+		return
+	print("COMBAT CHECK: crowd surge highlight=%s favor=%d" % [surge_seen, surge_engine.get_crowd_favor()])
 	quit(0)

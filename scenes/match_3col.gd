@@ -23,7 +23,10 @@ var _return_button: Button
 var _speed_buttons: Dictionary = {}
 var _intensity_label: Label
 var _intensity_bar: ProgressBar
+var _favor_label: Label
+var _favor_bar: ProgressBar
 var _stage_label: Label
+var _arena_label: Label
 var _status_label: Label
 var _round_label: Label
 var _round_gauge: ProgressBar
@@ -64,14 +67,21 @@ func _ready() -> void:
 		_build_fatal("No match is scheduled.")
 		return
 	_engine = CombatEngineScript.new()
-	if not _engine.setup(pending.get("player", []), pending.get("enemy", []), str(pending.get("enemy_name", "Challengers"))):
+	if not _engine.setup(
+		pending.get("player", []),
+		pending.get("enemy", []),
+		str(pending.get("enemy_name", "Challengers")),
+		pending.get("arena", {})
+	):
 		_build_fatal("The match could not be assembled.")
 		return
+	_engine.crowd_favor = clampf((float(_camp.reputation) - 2.0) * 4.0, -12.0, 12.0)
 	_engine.start()
 	_build_ui(pending)
 	_play_log_tail()
 	_refresh_cards()
 	_update_intensity()
+	_update_crowd_favor()
 	_update_round_clock()
 	_status_label.text = "The gate is open. The first round begins shortly."
 	_intermission = 1.2
@@ -167,18 +177,24 @@ func _build_ui(pending: Dictionary) -> void:
 		int(pending.get("rounds", 3)),
 	], 11, UI.MUTED)
 	brand.add_child(_stage_label)
+	var arena_data: Dictionary = pending.get("arena", {})
+	_arena_label = UI.label("ARENA: %s" % str(arena_data.get("name", "Packed Sand")).to_upper(), 10, UI.WARNING)
+	_arena_label.tooltip_text = str(arena_data.get("description", "No arena modifiers."))
+	brand.add_child(_arena_label)
 	header.add_child(brand)
-	header.add_child(UI.label("VS  " + str(pending.get("enemy_name", "Challengers")).to_upper(), 13, UI.WARNING))
+	var enemy_label := UI.label("VS  " + str(pending.get("enemy_name", "Challengers")).to_upper(), 13, Color(str(pending.get("house_color", "#e04433"))))
+	enemy_label.tooltip_text = "Rival house of the arena circuit."
+	header.add_child(enemy_label)
 	page.add_child(header)
 	page.add_child(UI.divider())
 
-	var arena := HBoxContainer.new()
-	arena.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena.add_theme_constant_override("separation", 12)
-	arena.add_child(_build_team_column("player"))
-	arena.add_child(_build_center_column())
-	arena.add_child(_build_team_column("enemy"))
-	page.add_child(arena)
+	var arena_columns := HBoxContainer.new()
+	arena_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	arena_columns.add_theme_constant_override("separation", 12)
+	arena_columns.add_child(_build_team_column("player"))
+	arena_columns.add_child(_build_center_column())
+	arena_columns.add_child(_build_team_column("enemy"))
+	page.add_child(arena_columns)
 
 	_status_label = UI.label("The gate is open.", 11, UI.MUTED)
 	page.add_child(_status_label)
@@ -301,6 +317,28 @@ func _build_center_column() -> Control:
 	_intensity_bar.add_theme_stylebox_override("background", UI.panel_style(Color("#2a211b"), Color(0, 0, 0, 0), 3, 0))
 	_intensity_bar.add_theme_stylebox_override("fill", UI.panel_style(Color("#b24a3d"), Color(0, 0, 0, 0), 3, 0))
 	body.add_child(_intensity_bar)
+
+	var favor_row := HBoxContainer.new()
+	favor_row.add_theme_constant_override("separation", 8)
+	var favor_word := UI.label("CROWD", 9, UI.MUTED)
+	favor_word.tooltip_text = "Crowd favor swings toward the side landing hits, crits, and kills. A favored side gets a small hit, crit, and damage bonus."
+	favor_row.add_child(favor_word)
+	_favor_label = UI.label("SPLIT", 9, UI.TEXT)
+	_favor_label.tooltip_text = favor_word.tooltip_text
+	_favor_label.custom_minimum_size = Vector2(160, 0)
+	favor_row.add_child(_favor_label)
+	_favor_bar = ProgressBar.new()
+	_favor_bar.min_value = 0
+	_favor_bar.max_value = 200
+	_favor_bar.value = 100
+	_favor_bar.show_percentage = false
+	_favor_bar.custom_minimum_size = Vector2(0, 8)
+	_favor_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_favor_bar.tooltip_text = favor_word.tooltip_text
+	_favor_bar.add_theme_stylebox_override("background", UI.panel_style(Color("#2a211b"), Color(0, 0, 0, 0), 4, 0))
+	_favor_bar.add_theme_stylebox_override("fill", UI.panel_style(UI.GOLD, Color(0, 0, 0, 0), 4, 0))
+	favor_row.add_child(_favor_bar)
+	body.add_child(favor_row)
 
 	var clock_row := HBoxContainer.new()
 	clock_row.add_theme_constant_override("separation", 8)
@@ -695,6 +733,25 @@ func _update_intensity() -> void:
 	var value: int = _engine.get_intensity()
 	_intensity_label.text = str(value)
 	_intensity_bar.value = value
+	_update_crowd_favor()
+
+
+func _update_crowd_favor() -> void:
+	if _engine == null or _favor_bar == null:
+		return
+	var favor: int = _engine.get_crowd_favor()
+	_favor_bar.value = favor + 100
+	var fill := UI.GOLD if favor >= 0 else UI.WARNING
+	_favor_bar.add_theme_stylebox_override("fill", UI.panel_style(fill, Color(0, 0, 0, 0), 4, 0))
+	if absi(favor) < 5:
+		_favor_label.text = "SPLIT"
+		_favor_label.add_theme_color_override("font_color", UI.MUTED)
+	elif favor > 0:
+		_favor_label.text = "YOUR LUDUS +%d" % favor
+		_favor_label.add_theme_color_override("font_color", UI.GOLD)
+	else:
+		_favor_label.text = "ENEMY +%d" % absi(favor)
+		_favor_label.add_theme_color_override("font_color", UI.WARNING)
 
 
 func _on_surrender() -> void:
@@ -771,6 +828,16 @@ func _populate_result_overlay(title: String, summary: Dictionary) -> void:
 			_camp.date_label(_camp.day),
 		],
 	]
+	if not str(summary.get("arena_name", "")).is_empty():
+		lines.append("Arena: %s" % str(summary.get("arena_name", "")))
+	var final_favor := int(_engine.result.get("crowd_favor", 0))
+	var favor_text := ("your ludus +%d" % final_favor) if final_favor >= 0 else ("enemy +%d" % absi(final_favor))
+	lines.append("Crowd favor: " + favor_text)
+	if summary.has("circuit_rank"):
+		lines.append("Circuit: rank #%d  /  %s" % [
+			int(summary.get("circuit_rank", 1)),
+			str(summary.get("circuit_record", "")),
+		])
 	if dead.is_empty():
 		lines.append("All four deployed fighters survived.")
 	else:

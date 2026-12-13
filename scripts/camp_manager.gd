@@ -10,6 +10,9 @@ signal log_added(text: String)
 const ScoutManagerScript := preload("res://scripts/scout_manager.gd")
 const GladiatorScript := preload("res://scripts/gladiator.gd")
 const RegionsData := preload("res://data/regions.gd")
+const HousesData := preload("res://scripts/rival_houses.gd")
+const ArenaData := preload("res://scripts/arena_conditions.gd")
+const FacilitiesData := preload("res://scripts/facilities.gd")
 
 const STARTING_GOLD := 500
 const STARTING_REPUTATION := 2
@@ -29,10 +32,6 @@ const MINOR_INJURIES := ["Deep cut", "Bruised ribs", "Sprained wrist", "Black ey
 const MODERATE_INJURIES := ["Cracked ribs", "Torn shoulder", "Bad knee", "Damaged hand"]
 const SEVERE_INJURIES := ["Concussion", "Shattered elbow", "Broken leg", "Torn tendon"]
 const TRAINING_STATS := ["str", "agi", "vit", "skl", "mor"]
-const ENEMY_NAMES := [
-	"The Crimson Pack", "Iron Legion", "Dune Jackals", "Frostborn",
-	"Sun Serpents", "The Broken Crown", "Ashen Bulls", "Night Talons",
-]
 const TOURNAMENTS := [
 	{
 		"id": "bronze",
@@ -81,6 +80,14 @@ var pending_match: Dictionary = {}
 var calendar: Array[Dictionary] = []
 var championships: int = 0
 var last_match_summary: Dictionary = {}
+var circuit: Dictionary = {"wins": 0, "losses": 0, "points": 0}
+var house_records: Dictionary = {}
+var facilities: Dictionary = {
+	"training_yard": 0,
+	"infirmary": 0,
+	"scout_hall": 0,
+	"market": 0,
+}
 
 var _rng := RandomNumberGenerator.new()
 var _enemy_serial: int = 1
@@ -97,8 +104,108 @@ func _init(seed_value: int = 0) -> void:
 	scout = ScoutManagerScript.new(seed_value)
 	scout.recruits_changed.connect(_on_scout_changed)
 	scout.roster_changed.connect(_on_scout_changed)
+	_init_circuit()
 	_ensure_calendar()
 	_log("The ludus opens its gates. %s begins." % date_label(day))
+
+
+func _init_circuit() -> void:
+	for house in HousesData.HOUSES:
+		house_records[str(house.get("id", ""))] = {
+			"wins": 0,
+			"losses": 0,
+			"points": 0,
+			"played": 0,
+			"rivalry": 0,
+		}
+
+
+func circuit_record_text() -> String:
+	return "%d-%d  /  %d pts" % [int(circuit.get("wins", 0)), int(circuit.get("losses", 0)), int(circuit.get("points", 0))]
+
+
+func get_circuit_standings() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = [{
+		"id": "player",
+		"name": "YOUR LUDUS",
+		"played": int(circuit.get("wins", 0)) + int(circuit.get("losses", 0)),
+		"wins": int(circuit.get("wins", 0)),
+		"losses": int(circuit.get("losses", 0)),
+		"points": int(circuit.get("points", 0)),
+		"rivalry": 0,
+		"is_player": true,
+		"color": "#d3b16b",
+	}]
+	for house in HousesData.HOUSES:
+		var house_id := str(house.get("id", ""))
+		var record: Dictionary = house_records.get(house_id, {})
+		rows.append({
+			"id": house_id,
+			"name": str(house.get("name", "")),
+			"played": int(record.get("played", 0)),
+			"wins": int(record.get("wins", 0)),
+			"losses": int(record.get("losses", 0)),
+			"points": int(record.get("points", 0)),
+			"rivalry": int(record.get("rivalry", 0)),
+			"is_player": false,
+			"color": str(house.get("color", "#d3b16b")),
+		})
+	rows.sort_custom(func(a, b):
+		if int(a.get("points", 0)) != int(b.get("points", 0)):
+			return int(a.get("points", 0)) > int(b.get("points", 0))
+		if int(a.get("wins", 0)) != int(b.get("wins", 0)):
+			return int(a.get("wins", 0)) > int(b.get("wins", 0))
+		return int(a.get("losses", 0)) < int(b.get("losses", 0))
+	)
+	for index in rows.size():
+		rows[index]["rank"] = index + 1
+	return rows
+
+
+func _apply_circuit_result(house_id: String, won: bool) -> void:
+	if won:
+		circuit["wins"] = int(circuit.get("wins", 0)) + 1
+		circuit["points"] = int(circuit.get("points", 0)) + 3
+	else:
+		circuit["losses"] = int(circuit.get("losses", 0)) + 1
+	if not house_records.has(house_id):
+		return
+	var record: Dictionary = house_records[house_id]
+	record["played"] = int(record.get("played", 0)) + 1
+	record["rivalry"] = int(record.get("rivalry", 0)) + (1 if won else 2)
+	if won:
+		record["losses"] = int(record.get("losses", 0)) + 1
+	else:
+		record["wins"] = int(record.get("wins", 0)) + 1
+		record["points"] = int(record.get("points", 0)) + 3
+	_simulate_background_circuit(house_id)
+
+
+func _simulate_background_circuit(exclude_house_id: String) -> void:
+	var available: Array = []
+	for house in HousesData.HOUSES:
+		var house_id := str(house.get("id", ""))
+		if house_id != exclude_house_id:
+			available.append(house)
+	if available.size() < 2:
+		return
+	var first: Dictionary = available[_rng.randi_range(0, available.size() - 1)]
+	var others: Array = available.filter(func(item): return item != first)
+	var second: Dictionary = others[_rng.randi_range(0, others.size() - 1)]
+	var first_wins := _rng.randf() < 0.5
+	for entry in [[first, first_wins], [second, not first_wins]]:
+		var house: Dictionary = entry[0]
+		var winner: bool = entry[1]
+		var house_id := str(house.get("id", ""))
+		if not house_records.has(house_id):
+			continue
+		var record: Dictionary = house_records[house_id]
+		record["played"] = int(record.get("played", 0)) + 1
+		if winner:
+			record["wins"] = int(record.get("wins", 0)) + 1
+			record["points"] = int(record.get("points", 0)) + 3
+		else:
+			record["losses"] = int(record.get("losses", 0)) + 1
 
 
 func seed_founding_roster() -> void:
@@ -152,7 +259,7 @@ func scout_region(region_id: String, count: int = 3) -> Array:
 		return []
 	var batch: Array = scout.scout(count)
 	for fighter in batch:
-		report_expiry[str(fighter.id)] = day + REPORT_DAYS
+		report_expiry[str(fighter.id)] = day + REPORT_DAYS + facility_level("scout_hall")
 	_log("Scouts returned from %s with %d prospects." % [RegionsData.region_name(region_id), batch.size()])
 	state_changed.emit()
 	return batch
@@ -165,11 +272,39 @@ func report_days_left(gladiator) -> int:
 
 
 func sign_fee(gladiator) -> int:
-	return 35 + int(gladiator.stat_total() * 0.24)
+	var base := 35 + int(gladiator.stat_total() * 0.24)
+	var discount := int(facilities.get("market", 0)) * 0.05
+	return maxi(1, int(round(base * (1.0 - discount))))
 
 
 func sell_value(gladiator) -> int:
-	return int(sign_fee(gladiator) * 0.7) + reputation * 3
+	var base := sign_fee(gladiator) * 0.7 + reputation * 3
+	return int(round(base * (1.0 + int(facilities.get("market", 0)) * 0.08)))
+
+
+func facility_level(facility_id: String) -> int:
+	return int(facilities.get(facility_id, 0))
+
+
+func facility_cost(facility_id: String) -> int:
+	return FacilitiesData.next_cost(facility_id, facility_level(facility_id))
+
+
+func upgrade_facility(facility_id: String) -> Dictionary:
+	if not FacilitiesData.DEFS.has(facility_id):
+		return {"ok": false, "message": "Unknown facility."}
+	var level := facility_level(facility_id)
+	if level >= FacilitiesData.max_level():
+		return {"ok": false, "message": "That facility is already at maximum level."}
+	var cost := facility_cost(facility_id)
+	if gold < cost:
+		return {"ok": false, "message": "Facility upgrade costs %d gold." % cost}
+	gold -= cost
+	facilities[facility_id] = level + 1
+	var def := FacilitiesData.get_def(facility_id)
+	_log("%s upgraded to level %d." % [str(def.get("name", facility_id)), level + 1])
+	state_changed.emit()
+	return {"ok": true, "message": "%s is now level %d." % [str(def.get("name", facility_id)), level + 1]}
 
 
 func sign_recruit(gladiator) -> Dictionary:
@@ -205,7 +340,7 @@ func train(gladiator, stat_id: String) -> Dictionary:
 	if gold < TRAIN_COST:
 		return {"ok": false, "message": "Training costs %d gold." % TRAIN_COST}
 	gold -= TRAIN_COST
-	var gain := _rng.randi_range(1, 3)
+	var gain := _rng.randi_range(1, 3) + facility_level("training_yard")
 	if gladiator.has_trait("Quick Learner"):
 		gain += 1
 	gladiator.stats[stat_id] = clampi(gladiator.get_stat(stat_id) + gain, 20, 95)
@@ -218,6 +353,7 @@ func train(gladiator, stat_id: String) -> Dictionary:
 		" Rome's discipline eases the strain." if roman else "",
 	]}
 	var injury_risk := clampf(0.06 + gladiator.fatigue * 0.002 + (100 - gladiator.get_stat("vit")) * 0.001, 0.02, 0.35)
+	injury_risk *= 1.0 - facility_level("training_yard") * 0.08
 	if roman:
 		injury_risk *= 0.7
 	if _rng.randf() < injury_risk:
@@ -260,7 +396,7 @@ func rest(gladiator) -> Dictionary:
 		return {"ok": false, "message": "Rest costs %d gold." % REST_COST}
 	gold -= REST_COST
 	gladiator.fatigue = maxi(0, gladiator.fatigue - 45)
-	gladiator.injury_days = maxi(0, gladiator.injury_days - 1)
+	gladiator.injury_days = maxi(0, gladiator.injury_days - 1 - facility_level("infirmary"))
 	gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") + 2, 5, 95)
 	gladiator.add_history("Rested and recovered.")
 	_log("%s rests. Fatigue %d, recovery %d day(s)." % [str(gladiator.name), gladiator.fatigue, gladiator.injury_days])
@@ -565,6 +701,11 @@ func accept_calendar_event(event_id: String) -> Dictionary:
 		tournament["event_id"] = event_id
 		if not pending_match.is_empty():
 			pending_match["enemy_name"] = str(event.get("opponent_name", pending_match.get("enemy_name", "")))
+			pending_match["house_id"] = str(event.get("house_id", pending_match.get("house_id", "")))
+			pending_match["house_name"] = str(event.get("house_name", pending_match.get("house_name", "")))
+			pending_match["house_color"] = str(event.get("house_color", pending_match.get("house_color", "#d3b16b")))
+			if event.has("arena"):
+				pending_match["arena"] = event.get("arena", {}).duplicate(true)
 		_log("Accepted the day %d %s against %s." % [day, str(event.get("tier_name", "event")), str(event.get("opponent_name", "the challengers"))])
 		state_changed.emit()
 	return result
@@ -592,7 +733,8 @@ func _ensure_calendar() -> void:
 			var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
 			var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
 			var tier: Dictionary = TOURNAMENTS[tier_index]
-			var opponent_index := (target_day * 2 + tier_index) % ENEMY_NAMES.size()
+			var house := HousesData.get_house_by_index(_calendar_serial)
+			var condition := ArenaData.random_condition(_rng)
 			calendar.append({
 				"id": "evt_%03d" % _calendar_serial,
 				"day": target_day,
@@ -600,7 +742,11 @@ func _ensure_calendar() -> void:
 				"tier_name": str(tier.get("name", "")),
 				"entry": int(tier.get("entry", 0)),
 				"purse": int(tier.get("purse", 0)),
-				"opponent_name": str(ENEMY_NAMES[opponent_index]),
+				"house_id": str(house.get("id", "")),
+				"house_name": str(house.get("name", "Challengers")),
+				"house_color": str(house.get("color", "#d3b16b")),
+				"opponent_name": str(house.get("name", "Challengers")),
+				"arena": condition,
 				"status": "scheduled",
 			})
 			_calendar_serial += 1
@@ -679,13 +825,19 @@ func _prepare_pending_match() -> bool:
 	var round_number := int(tournament.get("round", 1))
 	var strength := float(tier.get("strength", 1.0)) + (round_number - 1) * 0.05
 	var enemies := _generate_enemies(strength)
+	var house := HousesData.get_house_by_index(_enemy_serial)
+	var condition := ArenaData.random_condition(_rng)
 	pending_match = {
 		"tier_index": tier_index,
 		"tier_name": str(tier.get("name", "")),
 		"round": round_number,
 		"rounds": CHAMPION_ROUNDS,
 		"purse": int(tier.get("purse", 0)),
-		"enemy_name": str(ENEMY_NAMES[_rng.randi_range(0, ENEMY_NAMES.size() - 1)]),
+		"enemy_name": str(house.get("name", "Challengers")),
+		"house_id": str(house.get("id", "")),
+		"house_name": str(house.get("name", "Challengers")),
+		"house_color": str(house.get("color", "#d3b16b")),
+		"arena": condition,
 		"player": deployed.duplicate(),
 		"enemy": enemies,
 	}
@@ -719,7 +871,7 @@ func _generate_enemies(strength: float) -> Array[Gladiator]:
 		enemy.role = str(roles[index % roles.size()])
 		for stat_id in GladiatorScript.STAT_KEYS:
 			enemy.stats[stat_id] = clampi(int(enemy.get_stat(stat_id) * strength) + _rng.randi_range(-2, 3), 20, 96)
-		enemy.add_history("Entered the arena for %s." % str(ENEMY_NAMES[0]))
+		enemy.add_history("Entered the arena circuit.")
 		result.append(enemy)
 	_enemy_serial += 1
 	return result
@@ -728,6 +880,12 @@ func _generate_enemies(strength: float) -> Array[Gladiator]:
 func resolve_match(combat_result: Dictionary) -> Dictionary:
 	var won := bool(combat_result.get("player_won", false))
 	var event_id := str(tournament.get("event_id", ""))
+	var opponent_house_id := str(pending_match.get("house_id", ""))
+	var opponent_house_name := str(pending_match.get("house_name", combat_result.get("enemy_name", "")))
+	var arena: Dictionary = pending_match.get("arena", {})
+	var rivalry_before := 0
+	if house_records.has(opponent_house_id):
+		rivalry_before = int(house_records[opponent_house_id].get("rivalry", 0))
 	var player_entries: Array = combat_result.get("player", [])
 	var dead_names: Array[String] = []
 	var dead_fighters: Array = []
@@ -782,6 +940,10 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		"dead": dead_names,
 		"exp_gains": exp_report,
 		"injuries": injury_report,
+		"house_id": opponent_house_id,
+		"house_name": opponent_house_name,
+		"arena_name": str(arena.get("name", "")),
+		"arena_description": str(arena.get("description", "")),
 		"purse": 0,
 		"champion": false,
 		"message": "",
@@ -796,6 +958,13 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		tournament = {}
 		pending_match = {}
 		_log(str(summary["message"]))
+	if won and rivalry_before >= 2:
+		var grudge_bonus := rivalry_before * 4
+		gold += grudge_bonus
+		summary["purse"] = int(summary.get("purse", 0)) + grudge_bonus
+		summary["grudge_bonus"] = grudge_bonus
+		summary["message"] = str(summary.get("message", "")) + " Rivalry purse: +%dG." % grudge_bonus
+		_log("Rivalry with %s pays a %d gold grudge purse." % [opponent_house_name, grudge_bonus])
 	match_history.append({
 		"day": day,
 		"enemy": str(summary["enemy_name"]),
@@ -811,6 +980,14 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 				event["status"] = "completed"
 			elif not won:
 				event["status"] = "failed"
+	_apply_circuit_result(opponent_house_id, won)
+	summary["circuit_record"] = circuit_record_text()
+	summary["circuit_points"] = int(circuit.get("points", 0))
+	var standings := get_circuit_standings()
+	for row in standings:
+		if bool(row.get("is_player", false)):
+			summary["circuit_rank"] = int(row.get("rank", 1))
+			break
 	var downtime: Dictionary = advance_day()
 	if not str(downtime.get("event", "")).is_empty():
 		summary["downtime_event"] = str(downtime.get("event", ""))

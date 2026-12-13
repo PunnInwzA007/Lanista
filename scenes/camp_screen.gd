@@ -4,6 +4,8 @@ const UI := preload("res://scripts/ui_kit.gd")
 const RegionsData := preload("res://data/regions.gd")
 const CampManagerScript := preload("res://scripts/camp_manager.gd")
 const Tips := preload("res://scripts/tooltips.gd")
+const FacilitiesData := preload("res://scripts/facilities.gd")
+const HousesData := preload("res://scripts/rival_houses.gd")
 
 const MATCH_SCENE := "res://scenes/match_3col.tscn"
 const SLOT_NAMES := ["FRONT", "FRONT", "MID", "BACK"]
@@ -26,11 +28,14 @@ var _gold_label: Label
 var _rep_label: Label
 var _day_label: Label
 var _record_label: Label
+var _circuit_label: Label
 var _roster_count_label: Label
 var _upkeep_label: Label
 var _upgrade_popup: PopupPanel
 var _calendar_popup: PopupPanel
 var _handbook_popup: PopupPanel
+var _circuit_popup: PopupPanel
+var _facilities_popup: PopupPanel
 var _calendar_detail: VBoxContainer
 
 
@@ -108,6 +113,22 @@ func _build_header() -> Control:
 	handbook.pressed.connect(_open_handbook_popup)
 	UI.style_secondary_button(handbook)
 	header.add_child(handbook)
+	var circuit_button := Button.new()
+	circuit_button.text = "CIRCUIT"
+	circuit_button.tooltip_text = "Arena circuit standings, rival houses, and your season record."
+	circuit_button.custom_minimum_size = Vector2(92, 28)
+	circuit_button.focus_mode = Control.FOCUS_ALL
+	circuit_button.pressed.connect(_open_circuit_popup)
+	UI.style_secondary_button(circuit_button)
+	header.add_child(circuit_button)
+	var facilities_button := Button.new()
+	facilities_button.text = "FACILITIES"
+	facilities_button.tooltip_text = "Upgrade the training yard, infirmary, scout hall, and market contacts."
+	facilities_button.custom_minimum_size = Vector2(104, 28)
+	facilities_button.focus_mode = Control.FOCUS_ALL
+	facilities_button.pressed.connect(_open_facilities_popup)
+	UI.style_secondary_button(facilities_button)
+	header.add_child(facilities_button)
 	_roster_count_label = UI.label("4 FIGHTERS", 11, UI.MUTED)
 	_roster_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_roster_count_label)
@@ -122,6 +143,7 @@ func _build_resource_bar() -> Control:
 	_row_metric(row, "TREASURY", "_gold_label", UI.GOLD)
 	_row_metric(row, "REPUTATION", "_rep_label", UI.TEXT)
 	_row_metric(row, "DATE", "_day_label", UI.TEXT)
+	_row_metric(row, "CIRCUIT", "_circuit_label", UI.SUCCESS)
 	_row_metric(row, "BRACKETS WON", "_record_label", UI.SUCCESS)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -143,6 +165,7 @@ func _row_metric(parent: HBoxContainer, label_text: String, variable_name: Strin
 		"_gold_label": _gold_label = value
 		"_rep_label": _rep_label = value
 		"_day_label": _day_label = value
+		"_circuit_label": _circuit_label = value
 		"_record_label": _record_label = value
 	box.add_child(value)
 	parent.add_child(box)
@@ -346,6 +369,7 @@ func _refresh_resources() -> void:
 	_gold_label.text = str(_camp.gold)
 	_rep_label.text = str(_camp.reputation)
 	_day_label.text = _camp.date_label(_camp.day)
+	_circuit_label.text = _camp.circuit_record_text()
 	_record_label.text = str(_camp.championships)
 	_roster_count_label.text = "%d FIGHTERS" % _camp.get_roster().size()
 	_upkeep_label.text = "No daily upkeep"
@@ -598,10 +622,16 @@ func _refresh_tournament() -> void:
 		], 11, UI.GOLD))
 		var pending: Dictionary = _camp.pending_match
 		if not pending.is_empty():
+			var house_color := Color(str(pending.get("house_color", "#d3b16b")))
 			_tournament_box.add_child(UI.label("Next: %s  /  Purse %dG" % [
 				str(pending.get("enemy_name", "Challengers")),
 				int(pending.get("purse", 0)),
-			], 10, UI.WARNING))
+			], 10, house_color))
+			var arena: Dictionary = pending.get("arena", {})
+			if not arena.is_empty():
+				var arena_label := UI.label("ARENA: %s" % str(arena.get("name", "Packed Sand")).to_upper(), 8, UI.WARNING)
+				arena_label.tooltip_text = str(arena.get("description", ""))
+				_tournament_box.add_child(arena_label)
 			var enemy: Array = pending.get("enemy", [])
 			if not enemy.is_empty():
 				var preview_lines: Array[String] = []
@@ -640,11 +670,14 @@ func _refresh_tournament() -> void:
 		var tier: Dictionary = _camp.tier_status(int(event.get("tier_index", 0)))
 		var status := str(event.get("status", "scheduled"))
 		var row := UI.panel(UI.CARD_INNER, Color("#302820"), 6, 1)
-		row.tooltip_text = "%s — %s vs %s\n%s\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
+		var arena: Dictionary = event.get("arena", {})
+		row.tooltip_text = "%s — %s vs %s\n%s\nArena: %s — %s\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
 			_camp.date_label(int(event.get("day", 0))),
 			str(event.get("tier_name", "")),
-			str(event.get("opponent_name", "Challengers")),
+			str(event.get("house_name", event.get("opponent_name", "Challengers"))),
 			str(tier.get("blurb", "")),
+			str(arena.get("name", "Packed Sand")),
+			str(arena.get("description", "")),
 			int(event.get("entry", 0)),
 			int(event.get("purse", 0)),
 			int(tier.get("min_rep", 0)),
@@ -657,7 +690,7 @@ func _refresh_tournament() -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 0)
 		var day_text: String = "TODAY · " + _camp.short_date_label(int(event.get("day", 0))) if int(event.get("day", 0)) == _camp.day else _camp.short_date_label(int(event.get("day", 0)))
-		info.add_child(UI.label("%s  /  %s" % [day_text, str(event.get("tier_name", ""))], 10, UI.TEXT if status == "scheduled" else UI.DIM))
+		info.add_child(UI.label("%s  /  vs %s" % [day_text, str(event.get("house_name", "Challengers"))], 10, UI.TEXT if status == "scheduled" else UI.DIM))
 		info.add_child(UI.label("%s  /  %dG entry  /  %dG purse" % [status.to_upper(), int(event.get("entry", 0)), int(event.get("purse", 0))], 8, UI.MUTED))
 		hbox.add_child(info)
 		if status == "scheduled":
@@ -898,6 +931,161 @@ func _on_advance_day() -> void:
 	_set_status("Advanced to %s. No daily upkeep.%s" % [_camp.date_label(_camp.day), suffix], tone)
 
 
+func _open_circuit_popup() -> void:
+	if _circuit_popup != null:
+		_circuit_popup.queue_free()
+	_circuit_popup = PopupPanel.new()
+	_circuit_popup.transparent_bg = false
+	add_child(_circuit_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	panel.custom_minimum_size = Vector2(760, 520)
+	var pad := UI.padding(22, 16)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	box.add_child(UI.label("ARENA CIRCUIT  /  SEASON STANDINGS", 20, UI.GOLD))
+	box.add_child(UI.label("Your record: %s    Rank %d of %d" % [
+		_camp.circuit_record_text(),
+		_circuit_player_rank(),
+		_camp.get_circuit_standings().size(),
+	], 10, UI.MUTED))
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	for header_text in ["#", "HOUSE", "PLAYED", "W-L", "PTS", "RIVALRY"]:
+		var label := UI.label(header_text, 8, UI.DIM)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if header_text == "HOUSE" else Control.SIZE_FILL
+		label.custom_minimum_size = Vector2(0, 0) if header_text == "HOUSE" else Vector2(62, 0)
+		header.add_child(label)
+	box.add_child(header)
+	for row in _camp.get_circuit_standings():
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		var rank := UI.label("#%d" % int(row.get("rank", 0)), 9, UI.GOLD if bool(row.get("is_player", false)) else UI.MUTED)
+		rank.custom_minimum_size = Vector2(30, 0)
+		line.add_child(rank)
+		var house_name := UI.label(str(row.get("name", "")), 10, Color(str(row.get("color", "#d3b16b"))) if not bool(row.get("is_player", false)) else UI.GOLD)
+		house_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not bool(row.get("is_player", false)):
+			var house := HousesData.get_house(str(row.get("id", "")))
+			house_name.tooltip_text = "%s — %s\n%s" % [
+				str(house.get("motto", "")),
+				str(house.get("home", "")),
+				"Rivalry: %d" % int(row.get("rivalry", 0)),
+			]
+		line.add_child(house_name)
+		var played := UI.label(str(row.get("played", 0)), 9, UI.MUTED)
+		played.custom_minimum_size = Vector2(62, 0)
+		line.add_child(played)
+		var record_text := UI.label("%d-%d" % [int(row.get("wins", 0)), int(row.get("losses", 0))], 9, UI.MUTED)
+		record_text.custom_minimum_size = Vector2(62, 0)
+		line.add_child(record_text)
+		var points := UI.label(str(row.get("points", 0)), 9, UI.TEXT)
+		points.custom_minimum_size = Vector2(62, 0)
+		line.add_child(points)
+		var rivalry := UI.label(str(row.get("rivalry", 0)), 9, UI.WARNING if int(row.get("rivalry", 0)) > 0 else UI.DIM)
+		rivalry.custom_minimum_size = Vector2(62, 0)
+		line.add_child(rivalry)
+		box.add_child(line)
+	var next_bout := ""
+	if not _camp.tournament.is_empty() and not _camp.pending_match.is_empty():
+		next_bout = "Active bracket: Round %d vs %s for %dG purse." % [
+			int(_camp.tournament.get("round", 1)),
+			str(_camp.pending_match.get("enemy_name", "")),
+			int(_camp.pending_match.get("purse", 0)),
+		]
+	else:
+		for event in _camp.get_calendar_upcoming(1):
+			next_bout = "Next circuit bout: %s — %s vs %s, %dG purse." % [
+				_camp.date_label(int(event.get("day", 0))),
+				str(event.get("tier_name", "")),
+				str(event.get("house_name", event.get("opponent_name", ""))),
+				int(event.get("purse", 0)),
+			]
+			break
+	if not next_bout.is_empty():
+		box.add_child(UI.label(next_bout, 9, UI.MUTED))
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(100, 32)
+	close.pressed.connect(_circuit_popup.hide)
+	UI.style_secondary_button(close)
+	box.add_child(close)
+	pad.add_child(box)
+	panel.add_child(pad)
+	_circuit_popup.add_child(panel)
+	_circuit_popup.popup_centered(Vector2i(800, 520))
+
+
+func _circuit_player_rank() -> int:
+	for row in _camp.get_circuit_standings():
+		if bool(row.get("is_player", false)):
+			return int(row.get("rank", 1))
+	return 1
+
+
+func _open_facilities_popup() -> void:
+	if _facilities_popup != null:
+		_facilities_popup.queue_free()
+	_facilities_popup = PopupPanel.new()
+	_facilities_popup.transparent_bg = false
+	add_child(_facilities_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	panel.custom_minimum_size = Vector2(780, 480)
+	var pad := UI.padding(22, 16)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 7)
+	box.add_child(UI.label("LUDUS FACILITIES", 20, UI.GOLD))
+	box.add_child(UI.label("Treasury: %dG  /  Permanent upgrades, no daily upkeep." % _camp.gold, 10, UI.MUTED))
+	for facility_id in FacilitiesData.ORDER:
+		var def: Dictionary = FacilitiesData.get_def(facility_id)
+		var level: int = _camp.facility_level(facility_id)
+		var cost: int = _camp.facility_cost(facility_id)
+		var row := UI.panel(UI.CARD_INNER, Color("#302820"), 6, 1)
+		var row_pad := UI.padding(8, 6)
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 8)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_child(UI.label("%s  /  LEVEL %d" % [str(def.get("name", facility_id)), level], 11, UI.TEXT))
+		var effect := UI.label(str(def.get("effect", "")), 9, UI.MUTED)
+		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(effect)
+		info.add_child(UI.label("Current: " + FacilitiesData.effect_for_level(facility_id, level), 8, UI.GOLD))
+		hbox.add_child(info)
+		var upgrade := Button.new()
+		if level >= FacilitiesData.max_level():
+			upgrade.text = "MAX"
+			upgrade.disabled = true
+		else:
+			upgrade.text = "UPGRADE  %dG" % cost
+			upgrade.disabled = _camp.gold < cost
+			upgrade.pressed.connect(_on_upgrade_facility.bind(facility_id))
+		upgrade.custom_minimum_size = Vector2(130, 30)
+		upgrade.focus_mode = Control.FOCUS_ALL
+		UI.style_secondary_button(upgrade)
+		upgrade.add_theme_font_size_override("font_size", 9)
+		hbox.add_child(upgrade)
+		row_pad.add_child(hbox)
+		row.add_child(row_pad)
+		box.add_child(row)
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(100, 32)
+	close.pressed.connect(_facilities_popup.hide)
+	UI.style_secondary_button(close)
+	box.add_child(close)
+	pad.add_child(box)
+	panel.add_child(pad)
+	_facilities_popup.add_child(panel)
+	_facilities_popup.popup_centered(Vector2i(820, 480))
+
+
+func _on_upgrade_facility(facility_id: String) -> void:
+	var result: Dictionary = _camp.upgrade_facility(facility_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	if bool(result.get("ok", false)):
+		_open_facilities_popup()
+
+
 func _open_handbook_popup() -> void:
 	if _handbook_popup != null:
 		_handbook_popup.queue_free()
@@ -913,8 +1101,11 @@ func _open_handbook_popup() -> void:
 	var sections := [
 		["THE LOOP", "Enter a dated bout from the calendar or active bracket → fight 4v4 → return to camp → train, rest, scout, and sign. Scheduled offers are spaced 4–7 days apart."],
 		["COMBAT", "x0 freezes the fight; x1/x2/x5/x10 set speed. The gold gauge is the round clock. Switch tactics mid-match. Surrender triggers a Thumb Up/Down roll weighted by intensity."],
+		["ARENA & CROWD", "Every bout has an arena condition. Hits, crits, and kills swing the crowd-favor bar; the favored side gains a small accuracy, crit, and damage edge. Crowd surges are announced in the log."],
+		["CIRCUIT", "Eight rival houses contest the arena circuit. Wins earn 3 points and move the standings; repeated bouts build rivalry. The CIRCUIT panel shows the table and your next fixture."],
 		["FIGHTERS", "Star rating = role-weighted stats plus lore. Every 100 EXP grants an unspent upgrade point for the stat of your choice. Injuries require recovery days; scars are permanent."],
 		["CAMP ECONOMY", "There is no daily upkeep. Gold is spent on signings, training, rest, and tournament entry; purses and downtime events bring it back. Scout reports expire after 3 days."],
+		["FACILITIES", "Permanent upgrades improve training gain, injury recovery, scout-report duration, and market fees. Open FACILITIES to spend gold on the ludus itself."],
 		["CALENDAR", "The calendar uses real dates starting December 2026. Inspect the month grid, enter today's bout, skip an offer, or advance the day for recovery and training."],
 	]
 	for section in sections:
@@ -932,7 +1123,7 @@ func _open_handbook_popup() -> void:
 	pad.add_child(box)
 	panel.add_child(pad)
 	_handbook_popup.add_child(panel)
-	_handbook_popup.popup_centered(Vector2i(700, 460))
+	_handbook_popup.popup_centered(Vector2i(700, 610))
 
 
 func _open_calendar_popup() -> void:
@@ -974,10 +1165,12 @@ func _open_calendar_popup() -> void:
 			day_button.text += "\n%dG bout" % int(event.get("purse", 0))
 		day_button.tooltip_text = _camp.date_label(absolute_day)
 		if not event.is_empty():
-			day_button.tooltip_text += "\n%s vs %s — %dG purse" % [
+			var event_arena: Dictionary = event.get("arena", {})
+			day_button.tooltip_text += "\n%s vs %s — %dG purse\nArena: %s" % [
 				str(event.get("tier_name", "")),
-				str(event.get("opponent_name", "Challengers")),
+				str(event.get("house_name", event.get("opponent_name", "Challengers"))),
 				int(event.get("purse", 0)),
+				str(event_arena.get("name", "Packed Sand")),
 			]
 		day_button.custom_minimum_size = Vector2(80, 48)
 		day_button.focus_mode = Control.FOCUS_ALL
@@ -1037,9 +1230,14 @@ func _on_calendar_date_selected(absolute_day: int) -> void:
 	var tier: Dictionary = _camp.tier_status(int(event.get("tier_index", 0)))
 	_calendar_detail.add_child(UI.label("%s vs %s  /  %dG purse" % [
 		str(event.get("tier_name", "")),
-		str(event.get("opponent_name", "Challengers")),
+		str(event.get("house_name", event.get("opponent_name", "Challengers"))),
 		int(event.get("purse", 0)),
 	], 10, UI.GOLD))
+	var arena: Dictionary = event.get("arena", {})
+	if not arena.is_empty():
+		var arena_label := UI.label("ARENA: %s" % str(arena.get("name", "Packed Sand")).to_upper(), 9, UI.WARNING)
+		arena_label.tooltip_text = str(arena.get("description", ""))
+		_calendar_detail.add_child(arena_label)
 	_calendar_detail.add_child(UI.label("%s  /  %dG entry  /  requires %d reputation" % [
 		str(event.get("status", "scheduled")).to_upper(),
 		int(event.get("entry", 0)),

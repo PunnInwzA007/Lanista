@@ -5,6 +5,7 @@ extends RefCounted
 ## can interrupt the fight. Every active fighter keeps non-zero hit/crit odds.
 
 const Tactics := preload("res://scripts/tactics.gd")
+const ArenaData := preload("res://scripts/arena_conditions.gd")
 const MAX_ROUNDS := 6
 const ROUND_SECONDS := 30.0
 const POSITIONS := ["Front", "Front", "Mid", "Back"]
@@ -57,10 +58,14 @@ var is_finished: bool = false
 var surrender_used: bool = false
 var enemy_name: String = "Challengers"
 var player_tactic: String = "balanced"
+var arena_condition: Dictionary = {}
+var crowd_favor: float = 0.0
 var result: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _thumb: String = ""
+var _crowd_50 := false
+var _crowd_80 := false
 
 
 func _init(seed_value: int = 0) -> void:
@@ -70,7 +75,7 @@ func _init(seed_value: int = 0) -> void:
 		_rng.seed = seed_value
 
 
-func setup(player_gladiators: Array, enemy_gladiators: Array, opponent_name: String = "Challengers") -> bool:
+func setup(player_gladiators: Array, enemy_gladiators: Array, opponent_name: String = "Challengers", condition: Dictionary = {}) -> bool:
 	if player_gladiators.size() < 4 or enemy_gladiators.size() < 4:
 		return false
 	player_team.clear()
@@ -83,8 +88,12 @@ func setup(player_gladiators: Array, enemy_gladiators: Array, opponent_name: Str
 	result = {}
 	round_number = 0
 	intensity = 10.0
+	crowd_favor = 0.0
+	_crowd_50 = false
+	_crowd_80 = false
 	enemy_name = opponent_name
 	player_tactic = "balanced"
+	arena_condition = condition.duplicate(true) if not condition.is_empty() else ArenaData.get_condition("packed_sand")
 	for index in 4:
 		if player_gladiators[index] == null or enemy_gladiators[index] == null:
 			return false
@@ -101,6 +110,10 @@ func start() -> void:
 		return
 	_push_event([], "The gate rises. Four enter the sand.", "system")
 	_push_event([], "%s versus %s." % [_team_label("player"), enemy_name], "system")
+	_push_event([], "Arena: %s — %s" % [
+		str(arena_condition.get("name", "Packed Sand")),
+		str(arena_condition.get("description", "")),
+	], "system")
 	if _roman_formation("player"):
 		_push_event([], "Rome's disciplined formation locks shields: +5% hit and -5% incoming while two or more Romans stand.", "guard")
 
@@ -125,7 +138,8 @@ func advance_round() -> Array[Dictionary]:
 	if is_finished:
 		return events
 	round_number += 1
-	intensity = clampf(intensity + _rng.randf_range(0.5, 2.0), 0.0, 100.0)
+	var condition_mult := float(arena_condition.get("intensity", 1.0))
+	intensity = clampf(intensity + _rng.randf_range(0.5, 2.0) * condition_mult, 0.0, 100.0)
 	_push_event(events, "-- ROUND %d --" % round_number, "system")
 
 	for team_index in 2:
@@ -237,6 +251,34 @@ func get_intensity() -> int:
 	return int(round(intensity))
 
 
+func get_crowd_favor() -> int:
+	return int(round(crowd_favor))
+
+
+func get_arena_condition() -> Dictionary:
+	return arena_condition.duplicate(true)
+
+
+func _favor_bonus(side: String) -> float:
+	var favor := crowd_favor if side == "player" else -crowd_favor
+	if favor <= 0.0:
+		return 0.0
+	return clampf(favor / 100.0, 0.0, 1.0) * 0.06
+
+
+func _shift_favor(delta: float, events: Array[Dictionary]) -> void:
+	crowd_favor = clampf(crowd_favor + delta, -100.0, 100.0)
+	var magnitude := absf(crowd_favor)
+	if not _crowd_50 and magnitude >= 50.0:
+		_crowd_50 = true
+		var favored := "your ludus" if crowd_favor > 0.0 else enemy_name
+		_push_event(events, "The crowd swings behind %s." % favored, "highlight", true, "CROWD SURGE")
+	if not _crowd_80 and magnitude >= 80.0:
+		_crowd_80 = true
+		var favored := "your ludus" if crowd_favor > 0.0 else enemy_name
+		_push_event(events, "The mob is roaring for %s." % favored, "highlight", true, "CROWD FRENZY")
+
+
 func _take_action(actor, events: Array[Dictionary]) -> void:
 	var role := str(actor.gladiator.role)
 	var peak := _rng.randf() < _peak_chance(actor)
@@ -247,9 +289,12 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 		guard_chance += _plan_value("guard")
 	if _roman_formation(actor.side):
 		guard_chance += 0.05
+	guard_chance += float(arena_condition.get("guard", 0.0))
+	guard_chance += _favor_bonus(actor.side) * 0.5
 	if role == "Iron Wall" and not peak and _rng.randf() < _chance(guard_chance):
 		actor.guard = 1
 		intensity = clampf(intensity + 1.0, 0.0, 100.0)
+		_shift_favor(0.4 if actor.side == "player" else -0.4, events)
 		_push_event(events, "%s plants a shield and weathers the storm." % _name_of(actor), "guard")
 		return
 
@@ -261,6 +306,7 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 	if _rng.randf() > clampf(hit_chance * chaos, 0.03, 0.97):
 		_push_event(events, "%s slips aside %s's strike." % [_name_of(target), _name_of(actor)], "miss")
 		intensity = clampf(intensity + 0.5, 0.0, 100.0)
+		_shift_favor(-0.7 if actor.side == "player" else 0.7, events)
 		return
 
 	var damage := _roll_damage(actor, target, peak)
@@ -330,6 +376,10 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 	)
 	if peak:
 		intensity = clampf(intensity + 5.0, 0.0, 100.0)
+	var favor_delta := 1.0 + amount * 0.05 + (3.5 if crit else 0.0)
+	if killed:
+		favor_delta += 7.0
+	_shift_favor(favor_delta if actor.side == "player" else -favor_delta, events)
 	if killed:
 		actor.kills += 1
 		intensity = clampf(intensity + 8.0, 0.0, 100.0)
@@ -427,6 +477,8 @@ func _hit_chance(attacker, target) -> float:
 	var base: float = 0.60
 	base += (attacker.gladiator.get_stat("skl") - target.gladiator.get_stat("agi")) * 0.005
 	base += attacker.gladiator.get_stat("mor") * 0.001
+	base += float(arena_condition.get("hit", 0.0))
+	base += _favor_bonus(attacker.side)
 	if attacker.side == "player":
 		base += _plan_value("hit")
 	if _roman_formation(attacker.side):
@@ -448,6 +500,8 @@ func _hit_chance(attacker, target) -> float:
 
 func _crit_chance(attacker, chaos: float) -> float:
 	var base: float = 0.05 + attacker.gladiator.get_stat("skl") * 0.0018 + attacker.gladiator.get_stat("agi") * 0.0012
+	base += float(arena_condition.get("crit", 0.0))
+	base += _favor_bonus(attacker.side) * 0.35
 	if attacker.side == "player":
 		base += _plan_value("crit")
 	if str(attacker.gladiator.role) == "Viper":
@@ -460,6 +514,8 @@ func _crit_chance(attacker, chaos: float) -> float:
 func _roll_damage(attacker, target, peak: bool) -> int:
 	var base: float = 7.0 + attacker.gladiator.get_stat("str") * 0.17 + attacker.gladiator.get_stat("skl") * 0.07
 	base *= 1.0 + maxf(0.0, float(round_number - 1)) * 0.07
+	base *= float(arena_condition.get("damage", 1.0))
+	base *= 1.0 + _favor_bonus(attacker.side) * 0.8
 	if attacker.side == "player":
 		base *= 1.0 + _plan_value("damage")
 	if target.side == "player":
@@ -562,6 +618,8 @@ func _finish(outcome: String, player_won: bool) -> void:
 		"surrender": surrender_used,
 		"thumb": _thumb,
 		"player_tactic": player_tactic,
+		"crowd_favor": get_crowd_favor(),
+		"arena": arena_condition.duplicate(true),
 		"enemy_name": enemy_name,
 		"player_dead_ids": player_dead,
 		"enemy_dead_ids": enemy_dead,

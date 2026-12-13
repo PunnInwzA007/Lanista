@@ -21,6 +21,9 @@ func _run() -> void:
 	_check(fighter.star_rating() >= 0.5 and fighter.star_rating() <= 5.0, "gladiator star rating")
 	_check(not str(fighter.personal_info.get("origin", "")).is_empty(), "personal info generated")
 	_check(camp.upkeep_cost() == 0, "daily upkeep removed")
+	var standings: Array = camp.get_circuit_standings()
+	_check(standings.size() == 9, "circuit has player plus eight houses")
+	_check(int(standings[0].get("rank", 0)) == 1, "circuit standings ranked")
 	var injury_seen := {"minor": false, "moderate": false, "severe": false}
 	for _roll in 200:
 		var injury: Dictionary = camp._roll_injury()
@@ -64,10 +67,16 @@ func _run() -> void:
 	_check(str(first_offer.get("status", "")) == "entered", "calendar offer marked entered")
 	_check(not camp.pending_match.is_empty(), "pending match")
 	_check(str(camp.pending_match.get("enemy_name", "")) == str(first_offer.get("opponent_name", "")), "calendar opponent reaches match")
+	var first_house_id := str(first_offer.get("house_id", ""))
+	_check(not first_house_id.is_empty(), "calendar offer assigned a rival house")
+	camp.house_records[first_house_id]["rivalry"] = 2
+	var pending_arena: Dictionary = camp.pending_match.get("arena", {})
+	_check(not pending_arena.is_empty(), "bout assigns an arena condition")
 	var engine = CombatEngineScript.new(55)
 	var player_team: Array = camp.pending_match.get("player", [])
 	var enemy_team: Array = camp.pending_match.get("enemy", [])
-	_check(engine.setup(player_team, enemy_team, str(camp.pending_match.get("enemy_name", "Enemy"))), "combat setup")
+	_check(engine.setup(player_team, enemy_team, str(camp.pending_match.get("enemy_name", "Enemy")), pending_arena), "combat setup")
+	_check(not engine.get_arena_condition().is_empty(), "combat receives arena condition")
 	engine.start()
 	var guard := 0
 	while not engine.is_finished and guard < 40:
@@ -77,7 +86,24 @@ func _run() -> void:
 	var summary: Dictionary = camp.resolve_match(engine.result)
 	_check(summary.has("message"), "match resolved")
 	_check(camp.match_history.size() == 1, "match history")
+	_check(int(summary.get("grudge_bonus", 0)) > 0, "rivalry pays a grudge purse")
+	_check(int(camp.circuit.get("wins", 0)) >= 1, "circuit win recorded")
+	_check(int(camp.house_records[first_house_id].get("losses", 0)) >= 1, "rival house loss recorded")
 	_check(camp.day == 2, "day advanced after match")
+	var facility_camp = CampManagerScript.new(404)
+	facility_camp.seed_founding_roster()
+	var facility_gold: int = facility_camp.gold
+	var facility_result: Dictionary = facility_camp.upgrade_facility("training_yard")
+	_check(bool(facility_result.get("ok", false)), "facility upgrade succeeds")
+	_check(facility_camp.facility_level("training_yard") == 1, "facility level increases")
+	_check(facility_camp.gold < facility_gold, "facility upgrade costs gold")
+	var market_camp = CampManagerScript.new(405)
+	market_camp.seed_founding_roster()
+	market_camp.gold = 999
+	var fee_candidate = market_camp.get_roster()[0]
+	var fee_before: int = market_camp.sign_fee(fee_candidate)
+	market_camp.upgrade_facility("market")
+	_check(market_camp.sign_fee(fee_candidate) < fee_before, "market lowers sign fee")
 	var exp_seen := false
 	for survivor in camp.get_roster():
 		if survivor.exp > 0 or survivor.upgrade_points > 0:
