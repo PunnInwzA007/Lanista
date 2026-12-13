@@ -113,7 +113,7 @@ func _build_resource_bar() -> Control:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	var upkeep := UI.label("Upkeep %d/day" % _camp.upkeep_cost(), 10, UI.MUTED)
+	var upkeep := UI.label("No daily upkeep", 10, UI.MUTED)
 	_upkeep_label = upkeep
 	row.add_child(upkeep)
 	padding.add_child(row)
@@ -196,7 +196,7 @@ func _build_camp_column() -> Control:
 	lineup_buttons.add_theme_constant_override("separation", 8)
 	var advance := Button.new()
 	advance.text = "ADVANCE DAY"
-	advance.tooltip_text = "Advance to the next day. Pays upkeep, expires scout reports, and marks unplayed scheduled offers as missed."
+	advance.tooltip_text = "Advance to the next day. No daily upkeep is charged; scout reports expire and unplayed scheduled offers are marked missed."
 	advance.custom_minimum_size = Vector2(140, 30)
 	advance.focus_mode = Control.FOCUS_ALL
 	advance.pressed.connect(_on_advance_day)
@@ -210,7 +210,7 @@ func _build_camp_column() -> Control:
 	calendar_button.pressed.connect(_open_calendar_popup)
 	UI.style_secondary_button(calendar_button)
 	lineup_buttons.add_child(calendar_button)
-	var upkeep_label := UI.label("Upkeep is paid on advance.", 9, UI.MUTED)
+	var upkeep_label := UI.label("No daily upkeep. Advance for downtime.", 9, UI.MUTED)
 	upkeep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lineup_buttons.add_child(upkeep_label)
 	body.add_child(lineup_buttons)
@@ -335,7 +335,7 @@ func _refresh_resources() -> void:
 	_day_label.text = _camp.date_label(_camp.day)
 	_record_label.text = str(_camp.championships)
 	_roster_count_label.text = "%d FIGHTERS" % _camp.get_roster().size()
-	_upkeep_label.text = "Upkeep %d/day" % _camp.upkeep_cost()
+	_upkeep_label.text = "No daily upkeep"
 
 
 func _refresh_region_buttons() -> void:
@@ -857,12 +857,8 @@ func _on_release(fighter) -> void:
 
 
 func _on_advance_day() -> void:
-	var result: Dictionary = _camp.advance_day()
-	_set_status("Advanced to %s. Upkeep %d gold (%s). Scout reports expired where due." % [
-		_camp.date_label(_camp.day),
-		int(result.get("upkeep", 0)),
-		"paid" if bool(result.get("paid", false)) else "unpaid",
-	], "success" if bool(result.get("paid", false)) else "warning")
+	_camp.advance_day()
+	_set_status("Advanced to %s. No daily upkeep. Scout reports expired where due." % _camp.date_label(_camp.day), "success")
 
 
 func _open_calendar_popup() -> void:

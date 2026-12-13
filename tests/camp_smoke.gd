@@ -20,6 +20,19 @@ func _run() -> void:
 	_check(fighter.age >= 16, "age generated")
 	_check(fighter.star_rating() >= 0.5 and fighter.star_rating() <= 5.0, "gladiator star rating")
 	_check(not str(fighter.personal_info.get("origin", "")).is_empty(), "personal info generated")
+	_check(camp.upkeep_cost() == 0, "daily upkeep removed")
+	var injury_seen := {"minor": false, "moderate": false, "severe": false}
+	for _roll in 200:
+		var injury: Dictionary = camp._roll_injury()
+		var days := int(injury.get("days", 0))
+		_check(days >= 2 and days <= 10, "injury recovery band")
+		if days <= 3:
+			injury_seen["minor"] = true
+		elif days <= 6:
+			injury_seen["moderate"] = true
+		else:
+			injury_seen["severe"] = true
+	_check(injury_seen["minor"] and injury_seen["moderate"] and injury_seen["severe"], "all injury recovery bands")
 	_check("2026" in camp.date_label(camp.day), "explicit calendar year")
 	var month_context: Dictionary = camp.month_grid(camp.day)
 	_check(int(month_context.get("year", 0)) == 2026, "calendar grid year")
@@ -34,8 +47,15 @@ func _run() -> void:
 	var sign_result: Dictionary = camp.sign_recruit(batch[0])
 	_check(bool(sign_result.get("ok", false)), "sign recruit")
 	_check(camp.get_roster().size() == 5, "signed roster")
-	var upcoming: Array = camp.get_calendar_upcoming(3)
-	_check(not upcoming.is_empty(), "calendar has upcoming offers")
+	var upcoming: Array = camp.get_calendar_upcoming(5)
+	_check(upcoming.size() >= 3, "calendar has upcoming offers")
+	var previous_day := -1
+	for offer in upcoming:
+		var offer_day := int(offer.get("day", 0))
+		if previous_day > 0:
+			var gap := offer_day - previous_day
+			_check(gap >= 4 and gap <= 7, "calendar bout spacing 4-7 days")
+		previous_day = offer_day
 	var first_offer: Dictionary = upcoming[0]
 	_check(int(first_offer.get("purse", 0)) > 0, "calendar gold reward")
 	_check(not str(first_offer.get("opponent_name", "")).is_empty(), "calendar opponent")
@@ -81,7 +101,9 @@ func _run() -> void:
 	var camp3 = CampManagerScript.new(903)
 	camp3.seed_founding_roster()
 	var today_offer: Dictionary = camp3.get_calendar_upcoming(1)[0]
+	var gold_before_day: int = camp3.gold
 	camp3.advance_day()
+	_check(camp3.gold == gold_before_day, "advancing day does not drain gold")
 	_check(str(today_offer.get("status", "")) == "missed", "past scheduled offer marked missed")
 	var expiring: Array = camp2.scout_region("siam", 1)
 	_check(expiring.size() == 1, "expiry report created")

@@ -13,19 +13,21 @@ const RegionsData := preload("res://data/regions.gd")
 
 const STARTING_GOLD := 500
 const STARTING_REPUTATION := 2
-const UPKEEP_PER_FIGHTER := 6
 const TRAIN_COST := 25
 const REST_COST := 10
 const REPORT_DAYS := 3
 const CHAMPION_ROUNDS := 3
 const CALENDAR_LOOKAHEAD := 45
+const CALENDAR_GAPS := [5, 7, 4, 6, 5, 4, 7]
 const CALENDAR_YEAR := 2026
 const CALENDAR_START_MONTH := 12
 const CALENDAR_START_DAY := 1
 const MONTH_NAMES := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const MONTH_ABBR := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 const CALENDAR_TIER_PATTERN := [0, 1, 0, 2, 1, 0, 2]
-const INJURY_POOL := ["Deep cut", "Cracked ribs", "Torn shoulder", "Bad knee", "Concussion"]
+const MINOR_INJURIES := ["Deep cut", "Bruised ribs", "Sprained wrist", "Black eye"]
+const MODERATE_INJURIES := ["Cracked ribs", "Torn shoulder", "Bad knee", "Damaged hand"]
+const SEVERE_INJURIES := ["Concussion", "Shattered elbow", "Broken leg", "Torn tendon"]
 const TRAINING_STATS := ["str", "agi", "vit", "skl", "mor"]
 const ENEMY_NAMES := [
 	"The Crimson Pack", "Iron Legion", "Dune Jackals", "Frostborn",
@@ -82,6 +84,8 @@ var championships: int = 0
 var _rng := RandomNumberGenerator.new()
 var _enemy_serial: int = 1
 var _calendar_serial: int = 1
+var _next_calendar_day: int = 1
+var _calendar_gap_index: int = 0
 
 
 func _init(seed_value: int = 0) -> void:
@@ -216,13 +220,16 @@ func train(gladiator, stat_id: String) -> Dictionary:
 	if roman:
 		injury_risk *= 0.7
 	if _rng.randf() < injury_risk:
-		var injury := str(INJURY_POOL[_rng.randi_range(0, INJURY_POOL.size() - 1)])
-		gladiator.add_injury(injury, _rng.randi_range(2, 5))
+		var injury_roll := _roll_injury()
+		gladiator.add_injury(str(injury_roll.get("name", "Injury")), int(injury_roll.get("days", 2)))
 		gladiator.stats["mor"] = clampi(gladiator.get_stat("mor") - 4, 5, 95)
 		if _rng.randf() < 0.5:
 			gladiator.scars.append("Training scar")
 		result["injured"] = true
-		result["message"] += " Injury: %s." % injury
+		result["message"] += " Injury: %s (%d days)." % [
+			str(injury_roll.get("name", "Injury")),
+			int(injury_roll.get("days", 2)),
+		]
 	_log(str(result["message"]))
 	state_changed.emit()
 	return result
@@ -262,17 +269,6 @@ func rest(gladiator) -> Dictionary:
 
 func advance_day() -> Dictionary:
 	day += 1
-	var upkeep := upkeep_cost()
-	var paid := gold >= upkeep
-	if paid:
-		gold -= upkeep
-		_log("%s. Paid %d upkeep." % [date_label(day), upkeep])
-	else:
-		var shortfall := upkeep - gold
-		gold = 0
-		for fighter in scout.roster:
-			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 5, 5, 95)
-		_log("%s. Upkeep short by %d gold. The camp grumbles." % [date_label(day), shortfall])
 	_expire_reports()
 	_mark_missed_events()
 	_ensure_calendar()
@@ -282,12 +278,32 @@ func advance_day() -> Dictionary:
 			fighter.injury_days -= 1
 			if fighter.injury_days == 0:
 				fighter.add_history("Recovered from injury.")
+	_log("%s. No daily upkeep." % date_label(day))
 	state_changed.emit()
-	return {"ok": true, "upkeep": upkeep, "paid": paid}
+	return {"ok": true, "upkeep": 0, "paid": true}
 
 
 func upkeep_cost() -> int:
-	return scout.roster.size() * UPKEEP_PER_FIGHTER
+	return 0
+
+
+func _roll_injury() -> Dictionary:
+	var roll := _rng.randf()
+	var pool: Array = MINOR_INJURIES
+	var min_days := 2
+	var max_days := 3
+	if roll >= 0.86:
+		pool = SEVERE_INJURIES
+		min_days = 7
+		max_days = 10
+	elif roll >= 0.55:
+		pool = MODERATE_INJURIES
+		min_days = 4
+		max_days = 6
+	return {
+		"name": str(pool[_rng.randi_range(0, pool.size() - 1)]),
+		"days": _rng.randi_range(min_days, max_days),
+	}
 
 
 func release_gladiator(gladiator) -> Dictionary:
@@ -506,30 +522,27 @@ func decline_calendar_event(event_id: String) -> Dictionary:
 
 
 func _ensure_calendar() -> void:
-	for offset in CALENDAR_LOOKAHEAD:
-		var target_day := day + offset
-		var exists := false
-		for event in calendar:
-			if int(event.get("day", -1)) == target_day:
-				exists = true
-				break
-		if exists:
-			continue
-		var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
-		var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
-		var tier: Dictionary = TOURNAMENTS[tier_index]
-		var opponent_index := (target_day * 2 + tier_index) % ENEMY_NAMES.size()
-		calendar.append({
-			"id": "evt_%03d" % _calendar_serial,
-			"day": target_day,
-			"tier_index": tier_index,
-			"tier_name": str(tier.get("name", "")),
-			"entry": int(tier.get("entry", 0)),
-			"purse": int(tier.get("purse", 0)),
-			"opponent_name": str(ENEMY_NAMES[opponent_index]),
-			"status": "scheduled",
-		})
-		_calendar_serial += 1
+	var horizon := day + CALENDAR_LOOKAHEAD
+	while _next_calendar_day <= horizon:
+		if _next_calendar_day >= day:
+			var target_day := _next_calendar_day
+			var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
+			var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
+			var tier: Dictionary = TOURNAMENTS[tier_index]
+			var opponent_index := (target_day * 2 + tier_index) % ENEMY_NAMES.size()
+			calendar.append({
+				"id": "evt_%03d" % _calendar_serial,
+				"day": target_day,
+				"tier_index": tier_index,
+				"tier_name": str(tier.get("name", "")),
+				"entry": int(tier.get("entry", 0)),
+				"purse": int(tier.get("purse", 0)),
+				"opponent_name": str(ENEMY_NAMES[opponent_index]),
+				"status": "scheduled",
+			})
+			_calendar_serial += 1
+		_next_calendar_day += int(CALENDAR_GAPS[_calendar_gap_index % CALENDAR_GAPS.size()])
+		_calendar_gap_index += 1
 
 
 func _mark_missed_events() -> void:
@@ -685,8 +698,8 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 			continue
 		var hp_ratio := float(entry.get("hp", 0)) / maxf(float(entry.get("max_hp", 1)), 1.0)
 		if hp_ratio < 0.35 and _rng.randf() < 0.4:
-			var injury := str(INJURY_POOL[_rng.randi_range(0, INJURY_POOL.size() - 1)])
-			fighter.add_injury(injury, _rng.randi_range(2, 5))
+			var injury_roll := _roll_injury()
+			fighter.add_injury(str(injury_roll.get("name", "Injury")), int(injury_roll.get("days", 2)))
 			if _rng.randf() < 0.45:
 				fighter.scars.append("Arena scar")
 	_apply_locker_room_aftermath(dead_fighters, won)
