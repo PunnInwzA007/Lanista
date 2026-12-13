@@ -42,6 +42,17 @@ func _run() -> void:
 	_expect(camp.get_recruits().size() == 3, "scouts generate three reports")
 	_expect(_find_button("SKIP") != null, "calendar skip control")
 	_expect(_tooltip_count() >= 5, "camp tooltips present")
+	var handbook_button := _find_button("HANDBOOK")
+	_expect(handbook_button != null, "handbook button exists")
+	if handbook_button != null:
+		handbook_button.pressed.emit()
+		await process_frame
+		var handbook_popup = camp_scene.get("_handbook_popup")
+		_expect(handbook_popup != null and handbook_popup.visible, "handbook opens")
+		await _capture("handbook_popup")
+		if handbook_popup != null:
+			handbook_popup.hide()
+		await process_frame
 	var calendar_button := _find_button("CALENDAR")
 	_expect(calendar_button != null, "calendar button exists")
 	if calendar_button != null:

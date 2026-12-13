@@ -103,7 +103,7 @@ func _run() -> void:
 	var today_offer: Dictionary = camp3.get_calendar_upcoming(1)[0]
 	var gold_before_day: int = camp3.gold
 	camp3.advance_day()
-	_check(camp3.gold == gold_before_day, "advancing day does not drain gold")
+	_check(camp3.gold >= gold_before_day, "advancing day does not drain gold")
 	_check(str(today_offer.get("status", "")) == "missed", "past scheduled offer marked missed")
 	var expiring: Array = camp2.scout_region("siam", 1)
 	_check(expiring.size() == 1, "expiry report created")

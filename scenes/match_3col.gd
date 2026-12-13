@@ -784,6 +784,8 @@ func _populate_result_overlay(title: String, summary: Dictionary) -> void:
 	if str(summary.get("outcome", "")) == "timeout":
 		lines.append("The six-round limit was reached; the decision is based on remaining health.")
 	lines.append(str(summary.get("message", "")))
+	if not str(summary.get("downtime_event", "")).is_empty():
+		lines.append("Overnight: " + str(summary.get("downtime_event", "")))
 	if bool(summary.get("champion", false)):
 		lines.append("TOURNAMENT CHAMPION — the ludus takes the crown.")
 	elif not _camp.pending_match.is_empty():

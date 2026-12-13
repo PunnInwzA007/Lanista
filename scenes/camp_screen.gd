@@ -30,6 +30,7 @@ var _roster_count_label: Label
 var _upkeep_label: Label
 var _upgrade_popup: PopupPanel
 var _calendar_popup: PopupPanel
+var _handbook_popup: PopupPanel
 var _calendar_detail: VBoxContainer
 
 
@@ -99,6 +100,14 @@ func _build_header() -> Control:
 	brand.add_child(UI.label("LANISTA", 28, UI.GOLD))
 	brand.add_child(UI.label("LUDUS MANAGEMENT  /  CAMP & SCOUTING", 10, UI.MUTED))
 	header.add_child(brand)
+	var handbook := Button.new()
+	handbook.text = "HANDBOOK"
+	handbook.tooltip_text = "How the camp, calendar, combat, EXP, injuries, and surrender flow work."
+	handbook.custom_minimum_size = Vector2(110, 28)
+	handbook.focus_mode = Control.FOCUS_ALL
+	handbook.pressed.connect(_open_handbook_popup)
+	UI.style_secondary_button(handbook)
+	header.add_child(handbook)
 	_roster_count_label = UI.label("4 FIGHTERS", 11, UI.MUTED)
 	_roster_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_roster_count_label)
@@ -589,7 +598,21 @@ func _refresh_tournament() -> void:
 		], 11, UI.GOLD))
 		var pending: Dictionary = _camp.pending_match
 		if not pending.is_empty():
-			_tournament_box.add_child(UI.label("Next: " + str(pending.get("enemy_name", "Challengers")), 10, UI.WARNING))
+			_tournament_box.add_child(UI.label("Next: %s  /  Purse %dG" % [
+				str(pending.get("enemy_name", "Challengers")),
+				int(pending.get("purse", 0)),
+			], 10, UI.WARNING))
+			var enemy: Array = pending.get("enemy", [])
+			if not enemy.is_empty():
+				var preview_lines: Array[String] = []
+				for fighter in enemy:
+					preview_lines.append("%s (%s, %.1f★)" % [
+						str(fighter.name), str(fighter.role), fighter.star_rating()
+					])
+				var preview := UI.label("OPPONENT LINEUP  " + UI.join_strings(preview_lines, "   ·   "), 8, UI.MUTED)
+				preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				preview.tooltip_text = "Enemy gladiators and their weighted personal star ratings. Scan roles before choosing a tactic."
+				_tournament_box.add_child(preview)
 			var fight := Button.new()
 			fight.text = "FIGHT ROUND %d" % round_number
 			fight.custom_minimum_size = Vector2(0, 32)
@@ -868,8 +891,48 @@ func _on_release(fighter) -> void:
 
 
 func _on_advance_day() -> void:
-	_camp.advance_day()
-	_set_status("Advanced to %s. No daily upkeep. Scout reports expired where due." % _camp.date_label(_camp.day), "success")
+	var result: Dictionary = _camp.advance_day()
+	var event_text := str(result.get("event", ""))
+	var suffix := "" if event_text.is_empty() else "  " + event_text
+	var tone := str(result.get("tone", "success"))
+	_set_status("Advanced to %s. No daily upkeep.%s" % [_camp.date_label(_camp.day), suffix], tone)
+
+
+func _open_handbook_popup() -> void:
+	if _handbook_popup != null:
+		_handbook_popup.queue_free()
+	_handbook_popup = PopupPanel.new()
+	_handbook_popup.transparent_bg = false
+	add_child(_handbook_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	panel.custom_minimum_size = Vector2(650, 0)
+	var pad := UI.padding(24, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.add_child(UI.label("LUDUS HANDBOOK", 22, UI.GOLD))
+	var sections := [
+		["THE LOOP", "Enter a dated bout from the calendar or active bracket → fight 4v4 → return to camp → train, rest, scout, and sign. Scheduled offers are spaced 4–7 days apart."],
+		["COMBAT", "x0 freezes the fight; x1/x2/x5/x10 set speed. The gold gauge is the round clock. Switch tactics mid-match. Surrender triggers a Thumb Up/Down roll weighted by intensity."],
+		["FIGHTERS", "Star rating = role-weighted stats plus lore. Every 100 EXP grants an unspent upgrade point for the stat of your choice. Injuries require recovery days; scars are permanent."],
+		["CAMP ECONOMY", "There is no daily upkeep. Gold is spent on signings, training, rest, and tournament entry; purses and downtime events bring it back. Scout reports expire after 3 days."],
+		["CALENDAR", "The calendar uses real dates starting December 2026. Inspect the month grid, enter today's bout, skip an offer, or advance the day for recovery and training."],
+	]
+	for section in sections:
+		box.add_child(UI.label(str(section[0]), 11, UI.WARNING))
+		var body := UI.label(str(section[1]), 9, UI.MUTED)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(600, 0)
+		box.add_child(body)
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(100, 32)
+	close.pressed.connect(_handbook_popup.hide)
+	UI.style_secondary_button(close)
+	box.add_child(close)
+	pad.add_child(box)
+	panel.add_child(pad)
+	_handbook_popup.add_child(panel)
+	_handbook_popup.popup_centered(Vector2i(700, 460))
 
 
 func _open_calendar_popup() -> void:

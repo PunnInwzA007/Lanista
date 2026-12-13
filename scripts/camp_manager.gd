@@ -279,9 +279,71 @@ func advance_day() -> Dictionary:
 			fighter.injury_days -= 1
 			if fighter.injury_days == 0:
 				fighter.add_history("Recovered from injury.")
+	var downtime := _trigger_downtime_event()
 	_log("%s. No daily upkeep." % date_label(day))
 	state_changed.emit()
-	return {"ok": true, "upkeep": 0, "paid": true}
+	return {
+		"ok": true,
+		"upkeep": 0,
+		"paid": true,
+		"event": str(downtime.get("text", "")),
+		"tone": str(downtime.get("tone", "normal")),
+	}
+
+
+func _trigger_downtime_event() -> Dictionary:
+	if scout.roster.is_empty() or _rng.randf() > 0.55:
+		return {}
+	var roll := _rng.randi_range(0, 5)
+	match roll:
+		0:
+			var gift := _rng.randi_range(15, 40)
+			gold += gift
+			var text := "A patron sends %d gold to the ludus." % gift
+			_log(text)
+			return {"text": text, "tone": "success"}
+		1:
+			var fighter = scout.roster[_rng.randi_range(0, scout.roster.size() - 1)]
+			var stat_id := str(GladiatorScript.STAT_KEYS[_rng.randi_range(0, GladiatorScript.STAT_KEYS.size() - 1)])
+			fighter.stats[stat_id] = clampi(fighter.get_stat(stat_id) + 1, 20, 95)
+			fighter.add_history("A downtime training breakthrough improved %s." % stat_id.to_upper())
+			var text := "%s makes a training breakthrough: +1 %s." % [str(fighter.name), stat_id.to_upper()]
+			_log(text)
+			return {"text": text, "tone": "success"}
+		2:
+			var fighter = scout.roster[_rng.randi_range(0, scout.roster.size() - 1)]
+			fighter.stats["mor"] = clampi(fighter.get_stat("mor") + 4, 5, 95)
+			var text := "%s shares a meal with the camp. Morale rises." % str(fighter.name)
+			_log(text)
+			return {"text": text, "tone": "success"}
+		3:
+			var fighter = scout.roster[_rng.randi_range(0, scout.roster.size() - 1)]
+			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 3, 5, 95)
+			var text := "A petty rivalry unsettles %s." % str(fighter.name)
+			_log(text)
+			return {"text": text, "tone": "warning"}
+		4:
+			var injured: Array = []
+			for fighter in scout.roster:
+				if fighter.injury_days > 0:
+					injured.append(fighter)
+			if not injured.is_empty():
+				var fighter = injured[_rng.randi_range(0, injured.size() - 1)]
+				fighter.injury_days = maxi(0, fighter.injury_days - 1)
+				var text := "A healer visits %s. Recovery is now %d day(s)." % [str(fighter.name), fighter.injury_days]
+				_log(text)
+				return {"text": text, "tone": "success"}
+		5:
+			if not scout.recruits.is_empty():
+				var recruit = scout.recruits[_rng.randi_range(0, scout.recruits.size() - 1)]
+				var expiry := int(report_expiry.get(str(recruit.id), day + REPORT_DAYS))
+				report_expiry[str(recruit.id)] = expiry + 1
+				var text := "A scout keeps watch on %s. Their report lasts one day longer." % str(recruit.name)
+				_log(text)
+				return {"text": text, "tone": "success"}
+	var quiet := "A quiet day in the ludus. The fighters recover."
+	_log(quiet)
+	return {"text": quiet, "tone": "normal"}
 
 
 func upkeep_cost() -> int:
@@ -686,11 +748,11 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		if won:
 			fighter.wins += 1
 			fighter.stats["mor"] = clampi(fighter.get_stat("mor") + 3, 5, 95)
-			fighter.add_history("Won a bracket bout on day %d." % day)
+			fighter.add_history("Won a bracket bout on %s." % date_label(day))
 		else:
 			fighter.losses += 1
 			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 3, 5, 95)
-			fighter.add_history("Lost a bracket bout on day %d." % day)
+			fighter.add_history("Lost a bracket bout on %s." % date_label(day))
 		if not bool(entry.get("alive", true)):
 			fighter.alive = false
 			fighter.add_history("Fell in the arena.")
@@ -749,7 +811,9 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 				event["status"] = "completed"
 			elif not won:
 				event["status"] = "failed"
-	advance_day()
+	var downtime: Dictionary = advance_day()
+	if not str(downtime.get("event", "")).is_empty():
+		summary["downtime_event"] = str(downtime.get("event", ""))
 	last_match_summary = summary.duplicate(true)
 	state_changed.emit()
 	return summary
