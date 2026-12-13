@@ -147,6 +147,10 @@ func _run() -> void:
 		_expect(engine.is_finished, "match finished")
 		_expect(camp.match_history.size() == 1, "camp resolved match")
 		_expect(_tooltip_count() >= 8, "match tooltips present")
+		var result_overlay = match_scene.get("_result_overlay")
+		_expect(result_overlay != null and result_overlay.visible, "post-match summary overlay")
+		var result_body = match_scene.get("_result_body")
+		_expect(result_body != null and "Purse" in result_body.text and "EXP" in result_body.text, "summary details populated")
 		await _capture("match_end")
 		var return_button := _find_button("RETURN TO CAMP")
 		_expect(return_button != null, "return button exists")
@@ -206,7 +210,7 @@ func _capture(label: String) -> void:
 func _find_button(text: String) -> Button:
 	for node in root.find_children("*", "Button", true, false):
 		var button := node as Button
-		if button != null and button.text == text:
+		if button != null and button.is_visible_in_tree() and button.text == text:
 			return button
 	return null
 
@@ -214,7 +218,7 @@ func _find_button(text: String) -> Button:
 func _find_button_prefix(prefix: String) -> Button:
 	for node in root.find_children("*", "Button", true, false):
 		var button := node as Button
-		if button != null and button.text.begins_with(prefix):
+		if button != null and button.is_visible_in_tree() and button.text.begins_with(prefix):
 			return button
 	return null
 

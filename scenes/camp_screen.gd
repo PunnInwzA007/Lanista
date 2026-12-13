@@ -44,7 +44,11 @@ func _ready() -> void:
 	_build_ui()
 	_camp.state_changed.connect(_refresh_all)
 	_refresh_all()
-	_set_status("Train, sign, and enter the Bronze Pit with four available fighters.")
+	if not _camp.last_match_summary.is_empty():
+		var last: Dictionary = _camp.last_match_summary
+		_set_status(str(last.get("message", "Returned to camp.")), "success" if bool(last.get("won", false)) else "warning")
+	else:
+		_set_status("Train, sign, and enter the Bronze Pit with four available fighters.")
 
 
 func _build_ui() -> void:
@@ -527,7 +531,14 @@ func _refresh_lineup() -> void:
 			fighter = _camp.find_gladiator(str(_camp.lineup[index]))
 		if fighter != null:
 			row.tooltip_text = Tips.fighter(fighter)
-			var label := UI.label("%s  /  %s" % [str(fighter.name), str(fighter.role)], 10, UI.TEXT)
+			var condition := ""
+			if fighter.injury_days > 0:
+				condition = "  /  INJURED %dD" % fighter.injury_days
+			elif fighter.fatigue >= 90:
+				condition = "  /  EXHAUSTED"
+			var label := UI.label("%s  /  %s%s" % [str(fighter.name), str(fighter.role), condition], 10, UI.TEXT)
+			if not condition.is_empty():
+				label.add_theme_color_override("font_color", UI.WARNING)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			hbox.add_child(label)
 			var up := Button.new()

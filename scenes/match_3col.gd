@@ -29,6 +29,10 @@ var _round_label: Label
 var _round_gauge: ProgressBar
 var _tactic_buttons: Dictionary = {}
 var _tactic_status: Label
+var _result_overlay: Control
+var _result_title: Label
+var _result_body: Label
+var _result_return: Button
 var _player_cards: Dictionary = {}
 var _enemy_cards: Dictionary = {}
 var _logged_events: int = 0
@@ -191,6 +195,49 @@ func _build_ui(pending: Dictionary) -> void:
 	_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fx.z_index = 5
 	add_child(_fx)
+
+	_build_result_overlay()
+
+
+func _build_result_overlay() -> void:
+	_result_overlay = Control.new()
+	_result_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_result_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_result_overlay.z_index = 10
+	_result_overlay.visible = false
+	add_child(_result_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.01, 0.01, 0.82)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_result_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_result_overlay.add_child(center)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 14)
+	panel.custom_minimum_size = Vector2(660, 0)
+	var padding := UI.padding(26, 20)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	_result_title = UI.label("MATCH COMPLETE", 30, UI.GOLD)
+	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_result_title)
+	_result_body = UI.label("", 12, UI.TEXT)
+	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_body.custom_minimum_size = Vector2(600, 0)
+	box.add_child(_result_body)
+	_result_return = Button.new()
+	_result_return.text = "RETURN TO CAMP"
+	_result_return.custom_minimum_size = Vector2(220, 42)
+	_result_return.focus_mode = Control.FOCUS_ALL
+	_result_return.pressed.connect(_return_to_camp)
+	UI.style_primary_button(_result_return)
+	box.add_child(_result_return)
+	padding.add_child(box)
+	panel.add_child(padding)
+	center.add_child(panel)
 
 
 func _build_team_column(side: String) -> Control:
@@ -676,13 +723,16 @@ func _finish_match() -> void:
 		_speed_buttons[speed_id].disabled = true
 	for tactic_id in _tactic_buttons:
 		_tactic_buttons[tactic_id].disabled = true
-	_return_button.visible = true
+	_return_button.visible = false
 	_update_round_clock()
 	var summary: Dictionary = _camp.resolve_match(_engine.result)
+	var outcome := str(_engine.result.get("outcome", ""))
 	var title := "VICTORY" if bool(_engine.result.get("player_won", false)) else "DEFEAT"
-	if str(_engine.result.get("outcome", "")) == "surrender_spared":
+	if outcome == "timeout":
+		title = "VICTORY (DECISION)" if bool(_engine.result.get("player_won", false)) else "DEFEAT (DECISION)"
+	if outcome == "surrender_spared":
 		title = "THUMB UP"
-	elif str(_engine.result.get("outcome", "")) == "surrender_executed":
+	elif outcome == "surrender_executed":
 		title = "THUMB DOWN"
 	_banner_title.text = title
 	_banner_detail.text = str(summary.get("message", ""))
@@ -690,16 +740,62 @@ func _finish_match() -> void:
 	if _banner_tween != null and _banner_tween.is_valid():
 		_banner_tween.kill()
 	_log.append_text("[color=#d58a72][b]%s[/b] — %s[/color]\n" % [title, str(summary.get("message", ""))])
-	_status_label.text = "%s  •  Gold %d  •  Reputation %d  •  Day %d" % [
+	_status_label.text = "%s  •  Gold %d  •  Reputation %d  •  %s" % [
 		str(summary.get("message", "")),
 		_camp.gold,
 		_camp.reputation,
-		_camp.day,
+		_camp.date_label(_camp.day),
 	]
 	if bool(summary.get("champion", false)):
 		_fx.strike("enemy", true)
 		_fx.splatter("enemy")
-	_return_button.grab_focus()
+	_populate_result_overlay(title, summary)
+	_result_overlay.visible = true
+	_result_return.grab_focus()
+
+
+func _populate_result_overlay(title: String, summary: Dictionary) -> void:
+	var dead: Array = summary.get("dead", [])
+	var injuries: Array = summary.get("injuries", [])
+	var exp_gains: Array = summary.get("exp_gains", [])
+	var lines: Array[String] = [
+		"Round %d / %d    Intensity %d" % [
+			int(summary.get("rounds", _engine.round_number)),
+			CombatEngineScript.MAX_ROUNDS,
+			int(summary.get("intensity", 0)),
+		],
+		"Purse +%dG    Treasury %dG    Reputation %d    %s" % [
+			int(summary.get("purse", 0)),
+			_camp.gold,
+			_camp.reputation,
+			_camp.date_label(_camp.day),
+		],
+	]
+	if dead.is_empty():
+		lines.append("All four deployed fighters survived.")
+	else:
+		lines.append("Fallen: " + UI.join_strings(dead, ", "))
+	if injuries.is_empty():
+		lines.append("No new injuries.")
+	else:
+		lines.append("Injuries: " + UI.join_strings(injuries, " / "))
+	if not exp_gains.is_empty():
+		lines.append("EXP: " + UI.join_strings(exp_gains, "    "))
+	if str(summary.get("outcome", "")) == "timeout":
+		lines.append("The six-round limit was reached; the decision is based on remaining health.")
+	lines.append(str(summary.get("message", "")))
+	if bool(summary.get("champion", false)):
+		lines.append("TOURNAMENT CHAMPION — the ludus takes the crown.")
+	elif not _camp.pending_match.is_empty():
+		lines.append("Next bout: Round %d vs %s" % [
+			int(_camp.tournament.get("round", 2)),
+			str(_camp.pending_match.get("enemy_name", "Challengers")),
+		])
+	elif not bool(summary.get("won", false)):
+		lines.append("The tournament bracket is over for this ludus.")
+	_result_title.text = title
+	_result_title.add_theme_color_override("font_color", UI.GOLD if bool(summary.get("won", false)) else UI.WARNING)
+	_result_body.text = "\n".join(PackedStringArray(lines))
 
 
 func _return_to_camp() -> void:

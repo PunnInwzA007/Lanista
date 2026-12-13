@@ -458,7 +458,8 @@ func _crit_chance(attacker, chaos: float) -> float:
 
 
 func _roll_damage(attacker, target, peak: bool) -> int:
-	var base: float = 6.0 + attacker.gladiator.get_stat("str") * 0.17 + attacker.gladiator.get_stat("skl") * 0.07
+	var base: float = 7.0 + attacker.gladiator.get_stat("str") * 0.17 + attacker.gladiator.get_stat("skl") * 0.07
+	base *= 1.0 + maxf(0.0, float(round_number - 1)) * 0.07
 	if attacker.side == "player":
 		base *= 1.0 + _plan_value("damage")
 	if target.side == "player":

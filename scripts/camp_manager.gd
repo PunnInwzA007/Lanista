@@ -80,6 +80,7 @@ var tournament: Dictionary = {}
 var pending_match: Dictionary = {}
 var calendar: Array[Dictionary] = []
 var championships: int = 0
+var last_match_summary: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _enemy_serial: int = 1
@@ -668,6 +669,8 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 	var player_entries: Array = combat_result.get("player", [])
 	var dead_names: Array[String] = []
 	var dead_fighters: Array = []
+	var exp_report: Array[String] = []
+	var injury_report: Array[String] = []
 	for entry in player_entries:
 		var fighter = find_gladiator(str(entry.get("id", "")))
 		if fighter == null:
@@ -677,6 +680,7 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		fighter.fatigue = clampi(fighter.fatigue + 12 + int(entry.get("damage", 0)) / 12, 0, 100)
 		var exp_gain := 20 + int(int(entry.get("damage", 0)) / 8) + int(entry.get("hits", 0)) * 2 + int(entry.get("kills", 0)) * 30 + (15 if won else 5)
 		var points_gained: int = fighter.gain_exp(exp_gain)
+		exp_report.append("%s +%d EXP" % [str(fighter.name), exp_gain])
 		if points_gained > 0:
 			_log("%s earned %d EXP and %d upgrade point(s)." % [str(fighter.name), exp_gain, points_gained])
 		if won:
@@ -699,7 +703,10 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		var hp_ratio := float(entry.get("hp", 0)) / maxf(float(entry.get("max_hp", 1)), 1.0)
 		if hp_ratio < 0.35 and _rng.randf() < 0.4:
 			var injury_roll := _roll_injury()
-			fighter.add_injury(str(injury_roll.get("name", "Injury")), int(injury_roll.get("days", 2)))
+			var injury_name := str(injury_roll.get("name", "Injury"))
+			var injury_days := int(injury_roll.get("days", 2))
+			fighter.add_injury(injury_name, injury_days)
+			injury_report.append("%s: %s (%d days)" % [str(fighter.name), injury_name, injury_days])
 			if _rng.randf() < 0.45:
 				fighter.scars.append("Arena scar")
 	_apply_locker_room_aftermath(dead_fighters, won)
@@ -708,7 +715,11 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		"won": won,
 		"enemy_name": str(combat_result.get("enemy_name", "")),
 		"intensity": int(combat_result.get("intensity", 0)),
+		"rounds": int(combat_result.get("rounds", 0)),
+		"outcome": str(combat_result.get("outcome", "")),
 		"dead": dead_names,
+		"exp_gains": exp_report,
+		"injuries": injury_report,
 		"purse": 0,
 		"champion": false,
 		"message": "",
@@ -739,6 +750,7 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 			elif not won:
 				event["status"] = "failed"
 	advance_day()
+	last_match_summary = summary.duplicate(true)
 	state_changed.emit()
 	return summary
 
