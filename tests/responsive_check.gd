@@ -19,12 +19,35 @@ func _run() -> void:
 	await process_frame
 	print("RESPONSIVE: small viewport=%s root=%s" % [str(root.size), str(camp_scene.size)])
 	_capture("responsive_1024")
+	for section_label in ["SQUAD", "TACTICS", "TRAINING & MEDICAL", "SCOUTING & TRANSFERS", "SCHEDULE & CIRCUIT", "HANDBOOK & MEMORIAL"]:
+		var button = _find_button(section_label)
+		if button != null:
+			button.pressed.emit()
+			await process_frame
+			await process_frame
+			_capture("responsive_1024_" + section_label.to_lower().replace(" ", "_").replace("&", "and"))
+	camp_scene.queue_free()
+	await process_frame
+	var menu_scene = load("res://scenes/start_menu.tscn").instantiate()
+	root.add_child(menu_scene)
+	current_scene = menu_scene
+	await process_frame
+	await process_frame
+	_capture("responsive_1024_start")
 	DisplayServer.window_set_size(Vector2i(1600, 900))
 	await process_frame
 	await process_frame
-	print("RESPONSIVE: wide viewport=%s root=%s" % [str(root.size), str(camp_scene.size)])
-	_capture("responsive_1600")
+	print("RESPONSIVE: wide viewport=%s root=%s" % [str(root.size), str(menu_scene.size)])
+	_capture("responsive_1600_start")
 	quit(0)
+
+
+func _find_button(text: String) -> Button:
+	for node in root.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button != null and button.is_visible_in_tree() and button.text == text:
+			return button
+	return null
 
 
 func _capture(label: String) -> void:

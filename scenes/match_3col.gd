@@ -1,6 +1,7 @@
 extends Control
 
 const CombatEngineScript := preload("res://scripts/combat_engine.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
 const MatchFxScript := preload("res://scripts/match_fx.gd")
 const UI := preload("res://scripts/ui_kit.gd")
 const Tips := preload("res://scripts/tooltips.gd")
@@ -36,6 +37,11 @@ var _result_overlay: Control
 var _result_title: Label
 var _result_body: Label
 var _result_return: Button
+var _live_tactics_popup: PopupPanel
+var _live_tactics_grid: GridContainer
+var _live_tactics_info: VBoxContainer
+var _live_tactics_roles: VBoxContainer
+var _live_selected: String = ""
 var _player_cards: Dictionary = {}
 var _enemy_cards: Dictionary = {}
 var _logged_events: int = 0
@@ -76,6 +82,7 @@ func _ready() -> void:
 		_build_fatal("The match could not be assembled.")
 		return
 	_engine.player_name = str(_camp.house_name)
+	_engine.player_tactic = str(_camp.tactical_posture)
 	_engine.crowd_favor = clampf((float(_camp.reputation) - 2.0) * 4.0, -12.0, 12.0)
 	_engine.start()
 	_build_ui(pending)
@@ -422,6 +429,13 @@ func _build_center_column() -> Control:
 	_tactic_status = UI.label("PLAN: BALANCED — no bonuses or penalties.", 9, UI.MUTED)
 	_tactic_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tactics_box.add_child(_tactic_status)
+	var live_tactics := Button.new()
+	live_tactics.text = "ADJUST FORMATION / ROLES"
+	live_tactics.custom_minimum_size = Vector2(0, 30)
+	live_tactics.tooltip_text = "Pause with x0, then reposition fighters on the 3x3 grid or change their tactical roles between blows."
+	live_tactics.pressed.connect(_open_live_tactics)
+	UI.style_secondary_button(live_tactics)
+	tactics_box.add_child(live_tactics)
 	body.add_child(tactics_panel)
 
 	_banner = UI.panel(Color("#4b1111"), Color("#e04433"), 8, 2)
@@ -501,13 +515,14 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	top.add_child(role_label)
 	box.add_child(top)
 
-	var meta_label := UI.label("%s  /  %s  /  %s %d" % [
+	var meta_label := UI.label("%s·%s  /  %s  /  %s %d" % [
 		str(entry.get("position", "")).to_upper(),
-		"ALIVE" if bool(entry.get("alive", true)) else "FALLEN",
+		str(entry.get("lane", "center")).left(1).to_upper(),
+		str(entry.get("tactical_role", "Duelist")),
 		str(entry.get("fatigue_state", "Fresh")).to_upper(),
 		int(entry.get("fatigue", 0)),
-	], 9, UI.MUTED)
-	meta_label.tooltip_text = str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty."))
+	], 8, UI.MUTED)
+	meta_label.tooltip_text = str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty.")) + "\n" + str(entry.get("tactical_role", "")) + " role: " + str(entry.get("role_data", {}).get("summary", ""))
 	var fatigue_state := str(entry.get("fatigue_state", "Fresh"))
 	if fatigue_state == "Exhausted":
 		meta_label.add_theme_color_override("font_color", UI.WARNING)
@@ -535,6 +550,8 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 		"hp_label": hp_label,
 		"meta": meta_label,
 		"position": str(entry.get("position", "")),
+		"lane": str(entry.get("lane", "center")),
+		"tactical_role": str(entry.get("tactical_role", "Duelist")),
 		"fatigue_state": fatigue_state,
 		"fatigue": int(entry.get("fatigue", 0)),
 	}
@@ -571,6 +588,135 @@ func _update_round_clock() -> void:
 		_round_gauge.value = 0.0
 	else:
 		_round_gauge.value = CombatEngineScript.ROUND_SECONDS
+
+
+func _open_live_tactics() -> void:
+	if _engine == null or _resolved:
+		return
+	if _live_tactics_popup != null:
+		_live_tactics_popup.queue_free()
+	_live_tactics_popup = PopupPanel.new()
+	_live_tactics_popup.transparent_bg = false
+	add_child(_live_tactics_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 10)
+	panel.custom_minimum_size = Vector2(620, 520)
+	var pad := UI.padding(14, 12)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.add_child(UI.label("LIVE FORMATION / ROLES", 16, UI.GOLD))
+	box.add_child(UI.label("Click a fighter, then a slot to move or swap. Roles apply immediately.", 9, UI.MUTED))
+	_live_tactics_grid = GridContainer.new()
+	_live_tactics_grid.columns = 3
+	_live_tactics_grid.add_theme_constant_override("h_separation", 4)
+	_live_tactics_grid.add_theme_constant_override("v_separation", 4)
+	box.add_child(_live_tactics_grid)
+	_live_tactics_info = VBoxContainer.new()
+	box.add_child(_live_tactics_info)
+	_live_tactics_roles = VBoxContainer.new()
+	box.add_child(_live_tactics_roles)
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(0, 30)
+	close.pressed.connect(_live_tactics_popup.hide)
+	UI.style_secondary_button(close)
+	box.add_child(close)
+	pad.add_child(box)
+	panel.add_child(pad)
+	_live_tactics_popup.add_child(panel)
+	_live_tactics_popup.popup_centered(Vector2i(660, 580))
+	_refresh_live_tactics()
+
+
+func _refresh_live_tactics() -> void:
+	if _live_tactics_grid == null:
+		return
+	if _live_selected.is_empty() and not _engine.player_team.is_empty():
+		_live_selected = str(_engine.player_team[0].gladiator.id)
+	UI.clear_children(_live_tactics_grid)
+	for slot_id in TacticalData.SLOTS:
+		var combatant = null
+		for candidate in _engine.player_team:
+			if candidate.tactical_slot == str(slot_id):
+				combatant = candidate
+				break
+		var button := Button.new()
+		if combatant != null:
+			button.text = "%s\n%s\n%s" % [
+				str(combatant.gladiator.name),
+				str(combatant.role_id),
+				TacticalData.slot_label(str(slot_id)),
+			]
+		else:
+			button.text = "EMPTY\n%s" % TacticalData.slot_label(str(slot_id))
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(130, 62)
+		button.add_theme_font_size_override("font_size", 8)
+		button.set_pressed_no_signal(combatant != null and str(combatant.gladiator.id) == _live_selected)
+		if combatant != null:
+			button.tooltip_text = TacticalData.role_tooltip(combatant.role_id)
+		button.pressed.connect(_on_live_slot.bind(str(slot_id)))
+		UI.style_region_button(button)
+		_live_tactics_grid.add_child(button)
+	UI.clear_children(_live_tactics_info)
+	var selected = null
+	for combatant in _engine.player_team:
+		if str(combatant.gladiator.id) == _live_selected:
+			selected = combatant
+			break
+	if selected != null:
+		_live_tactics_info.add_child(UI.label("%s  /  %s  /  %s" % [str(selected.gladiator.name), selected.role_id, TacticalData.slot_label(selected.tactical_slot)], 9, UI.TEXT))
+	var next_fighter := Button.new()
+	next_fighter.text = "SELECT NEXT FIGHTER"
+	next_fighter.custom_minimum_size = Vector2(0, 24)
+	next_fighter.pressed.connect(_cycle_live_selection)
+	UI.style_secondary_button(next_fighter)
+	_live_tactics_info.add_child(next_fighter)
+	UI.clear_children(_live_tactics_roles)
+	for row_id in TacticalData.ROWS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		row.add_child(UI.label(str(TacticalData.ROW_LABELS.get(row_id, row_id)), 8, UI.DIM))
+		for role_id in TacticalData.roles_for_row(row_id):
+			var role_button := Button.new()
+			role_button.text = str(role_id)
+			role_button.custom_minimum_size = Vector2(0, 24)
+			role_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			role_button.add_theme_font_size_override("font_size", 8)
+			role_button.tooltip_text = TacticalData.role_tooltip(str(role_id))
+			role_button.pressed.connect(_on_live_role.bind(str(role_id)))
+			UI.style_region_button(role_button)
+			row.add_child(role_button)
+		_live_tactics_roles.add_child(row)
+
+
+func _cycle_live_selection() -> void:
+	if _engine == null or _engine.player_team.is_empty():
+		return
+	var index := 0
+	for offset in _engine.player_team.size():
+		if str(_engine.player_team[offset].gladiator.id) == _live_selected:
+			index = (offset + 1) % _engine.player_team.size()
+			break
+	_live_selected = str(_engine.player_team[index].gladiator.id)
+	_refresh_live_tactics()
+
+
+func _on_live_slot(slot: String) -> void:
+	if _live_selected.is_empty():
+		return
+	if _engine.set_player_slot(_live_selected, slot):
+		_status_label.text = "Formation shifted: %s." % TacticalData.slot_label(slot)
+		_refresh_live_tactics()
+		_refresh_cards()
+
+
+func _on_live_role(role_id: String) -> void:
+	if _live_selected.is_empty():
+		return
+	if _engine.set_player_role(_live_selected, role_id):
+		_status_label.text = "Role changed to %s." % role_id
+		_refresh_live_tactics()
+		_refresh_cards()
 
 
 func _on_speed_pressed(speed_value: int) -> void:
@@ -675,9 +821,10 @@ func _apply_event_vitals(event: Dictionary) -> void:
 	bar.max_value = max_hp
 	bar.value = hp
 	card["hp_label"].text = "%d/%d" % [hp, max_hp]
-	card["meta"].text = "%s  /  %s  /  %s %d" % [
+	card["meta"].text = "%s·%s  /  %s  /  %s %d" % [
 		str(card.get("position", "")).to_upper(),
-		"ALIVE" if alive else "FALLEN",
+		str(card.get("lane", "center")).left(1).to_upper(),
+		"FALLEN" if not alive else str(card.get("tactical_role", "Duelist")),
 		str(card.get("fatigue_state", "Fresh")).to_upper(),
 		int(card.get("fatigue", 0)),
 	]
@@ -731,9 +878,10 @@ func _update_team_cards(side: String, widgets: Dictionary) -> void:
 		bar.max_value = max_hp
 		bar.value = hp
 		card["hp_label"].text = "%d/%d" % [hp, max_hp]
-		card["meta"].text = "%s  /  %s  /  %s %d" % [
+		card["meta"].text = "%s·%s  /  %s  /  %s %d" % [
 			str(entry.get("position", "")).to_upper(),
-			"ALIVE" if alive else "FALLEN",
+			str(entry.get("lane", "center")).left(1).to_upper(),
+			"FALLEN" if not alive else str(entry.get("tactical_role", "Duelist")),
 			str(entry.get("fatigue_state", "Fresh")).to_upper(),
 			int(entry.get("fatigue", 0)),
 		]

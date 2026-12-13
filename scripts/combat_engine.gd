@@ -6,6 +6,7 @@ extends RefCounted
 
 const Tactics := preload("res://scripts/tactics.gd")
 const ArenaData := preload("res://scripts/arena_conditions.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
 const MAX_ROUNDS := 6
 const ROUND_SECONDS := 30.0
 const POSITIONS := ["Front", "Front", "Mid", "Back"]
@@ -23,10 +24,15 @@ class Combatant:
 	var side: String
 	var slot: int
 	var position: String
+	var lane: String = "center"
+	var tactical_slot: String = "frontline_center"
+	var role_id: String = "Duelist"
+	var role_data: Dictionary = {}
 	var max_hp: int
 	var hp: int
 	var guard: int = 0
 	var bleed: int = 0
+	var disrupted: int = 0
 	var alive: bool = true
 	var damage_done: int = 0
 	var hits: int = 0
@@ -37,7 +43,13 @@ class Combatant:
 		gladiator = source
 		side = team_side
 		slot = index
-		position = ["Front", "Front", "Mid", "Back"][index]
+		tactical_slot = str(gladiator.tactical_slot)
+		if tactical_slot.is_empty():
+			tactical_slot = str(TacticalData.default_slots()[index])
+		position = str(TacticalData.POSITION_BY_ROW.get(TacticalData.slot_row(tactical_slot), "Front"))
+		lane = TacticalData.slot_lane(tactical_slot)
+		role_id = gladiator.combat_role()
+		role_data = TacticalData.get_role(role_id)
 		max_hp = int(62 + gladiator.get_stat("vit") * 1.15 + gladiator.get_stat("str") * 0.35)
 		hp = max_hp
 
@@ -126,6 +138,46 @@ func set_player_tactic(plan_id: String) -> bool:
 	return true
 
 
+func set_player_slot(fighter_id: String, slot: String) -> bool:
+	if not slot in TacticalData.SLOTS:
+		return false
+	var mover = null
+	for combatant in player_team:
+		if str(combatant.gladiator.id) == fighter_id:
+			mover = combatant
+			break
+	if mover == null:
+		return false
+	var occupant = null
+	for combatant in player_team:
+		if combatant != mover and combatant.tactical_slot == slot:
+			occupant = combatant
+			break
+	var old_slot: String = mover.tactical_slot
+	if occupant != null:
+		occupant.tactical_slot = old_slot
+		occupant.gladiator.tactical_slot = old_slot
+		occupant.position = str(TacticalData.POSITION_BY_ROW.get(TacticalData.slot_row(old_slot), "Front"))
+		occupant.lane = TacticalData.slot_lane(old_slot)
+	mover.tactical_slot = slot
+	mover.position = str(TacticalData.POSITION_BY_ROW.get(TacticalData.slot_row(slot), "Front"))
+	mover.lane = TacticalData.slot_lane(slot)
+	mover.gladiator.tactical_slot = slot
+	return true
+
+
+func set_player_role(fighter_id: String, role_id: String) -> bool:
+	if not TacticalData.is_valid_role(role_id):
+		return false
+	for combatant in player_team:
+		if str(combatant.gladiator.id) == fighter_id:
+			combatant.gladiator.tactical_role = role_id
+			combatant.role_id = role_id
+			combatant.role_data = TacticalData.get_role(role_id)
+			return true
+	return false
+
+
 func _player_plan() -> Dictionary:
 	return Tactics.get_plan(player_tactic)
 
@@ -176,7 +228,7 @@ func advance_round() -> Array[Dictionary]:
 	for combatant in _all_active():
 		order.append({
 			"combatant": combatant,
-			"initiative": combatant.gladiator.get_stat("agi") + combatant.gladiator.get_stat("mor") * 0.25 + _rng.randf_range(0.0, 12.0),
+			"initiative": combatant.gladiator.get_stat("agi") + combatant.gladiator.get_stat("mor") * 0.25 + _rng.randf_range(0.0, 12.0) + float(combatant.role_data.get("initiative", 0.0)) * 100.0,
 		})
 	order.sort_custom(func(a, b): return a["initiative"] > b["initiative"])
 
@@ -233,6 +285,10 @@ func get_team_state(side: String) -> Array[Dictionary]:
 			"role": combatant.gladiator.role,
 			"region": combatant.gladiator.region,
 			"position": combatant.position,
+			"lane": combatant.lane,
+			"slot": combatant.tactical_slot,
+			"tactical_role": combatant.role_id,
+			"role_data": combatant.role_data.duplicate(true),
 			"hp": maxi(combatant.hp, 0),
 			"max_hp": combatant.max_hp,
 			"alive": combatant.is_active(),
@@ -285,6 +341,9 @@ func _shift_favor(delta: float, events: Array[Dictionary]) -> void:
 
 func _take_action(actor, events: Array[Dictionary]) -> void:
 	var role := str(actor.gladiator.role)
+	var disrupted_penalty := 0.06 if actor.disrupted > 0 else 0.0
+	if actor.disrupted > 0:
+		actor.disrupted -= 1
 	var peak := _rng.randf() < _peak_chance(actor)
 	var peak_title := str(ROLE_PEAKS.get(role, "PEAK PLAY")) if peak else ""
 
@@ -306,7 +365,7 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 	if target == null:
 		return
 	var chaos := _chaos_factor()
-	var hit_chance := _hit_chance(actor, target)
+	var hit_chance := _hit_chance(actor, target) - disrupted_penalty
 	if _rng.randf() > clampf(hit_chance * chaos, 0.03, 0.97):
 		_push_event(events, "%s slips aside %s's strike." % [_name_of(target), _name_of(actor)], "miss")
 		intensity = clampf(intensity + 0.5, 0.0, 100.0)
@@ -314,7 +373,7 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 		return
 
 	var damage := _roll_damage(actor, target, peak)
-	var crit := _rng.randf() < _crit_chance(actor, chaos)
+	var crit := _rng.randf() < _crit_chance(actor, target, chaos)
 	if crit:
 		damage = int(round(damage * _rng.randf_range(1.55, 2.2)))
 		actor.crits += 1
@@ -357,6 +416,10 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 	elif crit and amount >= int(target.max_hp * 0.3) and peak_title == "":
 		event_title = "BRUTAL CRIT"
 	var is_highlight := event_title != "" or amount >= int(target.max_hp * 0.35)
+	if not str(applied.get("intercepted_by", "")).is_empty():
+		_push_event(events, "%s steps into the blow meant for %s." % [str(applied.get("intercepted_by", "")), _name_of(target)], "highlight", true, "INTERCEPT")
+	if bool(applied.get("guard_broken", false)):
+		_push_event(events, "%s breaks the guard." % _name_of(actor), "highlight", true, "GUARD BROKEN")
 	_push_event(
 		events,
 		"%s hits %s for %d%s." % [
@@ -380,6 +443,9 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 	)
 	if peak:
 		intensity = clampf(intensity + 5.0, 0.0, 100.0)
+	if actor.role_id == "Skirmisher" and _rng.randf() < float(actor.role_data.get("disrupt", 0.0)):
+		target.disrupted = 1
+		_push_event(events, "%s breaks %s's timing." % [_name_of(actor), target_name], "highlight", true, "TIMING BROKEN")
 	var favor_delta := 1.0 + amount * 0.05 + (3.5 if crit else 0.0)
 	if killed:
 		favor_delta += 7.0
@@ -393,12 +459,19 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 
 
 func _apply_damage(attacker, target, damage: int, peak_title: String) -> Dictionary:
+	var intercepted_by := ""
 	if target.side != attacker.side and target.position != "Front":
 		var wall = _find_bodyguard(target.side, target)
-		if wall != null and _rng.randf() < 0.18:
-			target = wall
+		if wall != null:
+			var intercept_chance := float(wall.role_data.get("intercept", wall.role_data.get("cover", 0.18)))
+			if _rng.randf() < clampf(intercept_chance, 0.18, 0.5):
+				intercepted_by = _name_of(wall)
+				target = wall
+	var guard_broken := false
 	if target.guard > 0:
-		damage = int(round(damage * 0.55))
+		var guard_pen := float(attacker.role_data.get("guard_pen", 0.0))
+		guard_broken = guard_pen > 0.0
+		damage = int(round(damage * clampf(0.55 + guard_pen, 0.55, 0.85)))
 		target.guard = 0
 	damage = maxi(1, damage)
 	var before: int = target.hp
@@ -415,6 +488,8 @@ func _apply_damage(attacker, target, damage: int, peak_title: String) -> Diction
 		"amount": damage,
 		"killed": killed,
 		"overkill": overkill,
+		"intercepted_by": intercepted_by,
+		"guard_broken": guard_broken,
 		"target_name": _name_of(target),
 		"target_id": str(target.gladiator.id),
 		"target_side": target.side,
@@ -432,22 +507,32 @@ func _choose_target(attacker):
 		var flank := _filter_positions(foes, ["Back", "Mid"])
 		if not flank.is_empty():
 			return flank[_rng.randi_range(0, flank.size() - 1)]
-	var role := str(attacker.gladiator.role)
 	var pool: Array = []
-	match role:
-		"Iron Wall":
+	match attacker.role_id:
+		"Breaker", "Bulwark", "Interceptor":
 			pool = _filter_position(foes, "Front")
-		"Reaper":
-			foes.sort_custom(func(a, b): return a.hp < b.hp)
-			pool = foes.slice(0, mini(2, foes.size()))
-		"Viper":
-			if _rng.randf() < 0.5:
-				pool = _filter_positions(foes, ["Back", "Mid"])
-		"Harrier":
-			if _rng.randf() < 0.55:
-				pool = _filter_position(foes, "Back")
+		"Duelist":
+			pool = _filter_position(foes, "Front")
+			if pool.is_empty():
+				pool = foes
+		"Flanker":
+			pool = _filter_positions(foes, ["Mid", "Back"])
+			if _rng.randf() < 0.45:
+				var lane_exposed := _filter_lane(pool, attacker.lane)
+				if not lane_exposed.is_empty():
+					pool = lane_exposed
+		"Skirmisher":
+			pool = _filter_position(foes, "Mid")
+		"Marksman":
+			pool = _filter_positions(foes, ["Mid", "Back"])
+		"Aegis", "Warden":
+			pool = foes
 	if pool.is_empty():
 		pool = foes
+	if attacker.role_id in ["Duelist", "Marksman"] and _rng.randf() < 0.35:
+		var same_lane := _filter_lane(pool, attacker.lane)
+		if not same_lane.is_empty():
+			pool = same_lane
 	return pool[_rng.randi_range(0, pool.size() - 1)]
 
 
@@ -456,9 +541,17 @@ func _find_bodyguard(side: String, protected):
 	for combatant in team:
 		if combatant == protected or not combatant.is_active():
 			continue
-		if str(combatant.gladiator.role) == "Iron Wall":
+		if combatant.role_id in ["Interceptor", "Aegis"]:
 			return combatant
 	return null
+
+
+func _filter_lane(foes: Array, lane: String) -> Array:
+	var result: Array = []
+	for foe in foes:
+		if foe.lane == lane:
+			result.append(foe)
+	return result
 
 
 func _filter_position(foes: Array, position: String) -> Array:
@@ -485,6 +578,15 @@ func _hit_chance(attacker, target) -> float:
 	base += _favor_bonus(attacker.side)
 	base -= attacker.gladiator.fatigue_accuracy_penalty()
 	base += target.gladiator.fatigue_evasion_penalty()
+	base += float(attacker.role_data.get("hit", 0.0))
+	if attacker.lane != target.lane:
+		base += float(target.role_data.get("flank_vulnerability", 0.0))
+	if target.role_id == "Bulwark" and target.position == "Front" and attacker.position == "Front":
+		base -= 0.08
+	if attacker.role_id == "Marksman" and target.position == "Front":
+		base -= float(attacker.role_data.get("close_penalty", 0.0))
+	if attacker.role_id == "Flanker" and target.position != "Front":
+		base += 0.04
 	if attacker.side == "player":
 		base += _plan_value("hit")
 	if _roman_formation(attacker.side):
@@ -504,11 +606,15 @@ func _hit_chance(attacker, target) -> float:
 	return clampf(base, 0.04, 0.96)
 
 
-func _crit_chance(attacker, chaos: float) -> float:
+func _crit_chance(attacker, target, chaos: float) -> float:
 	var base: float = 0.05 + attacker.gladiator.get_stat("skl") * 0.0018 + attacker.gladiator.get_stat("agi") * 0.0012
 	base += float(arena_condition.get("crit", 0.0))
 	base += _favor_bonus(attacker.side) * 0.35
 	base -= attacker.gladiator.fatigue_accuracy_penalty() * 0.35
+	base += float(attacker.role_data.get("crit", 0.0))
+	base += float(target.role_data.get("incoming_crit", 0.0))
+	if attacker.role_id == "Marksman" and target.position != "Front":
+		base += 0.04
 	if attacker.side == "player":
 		base += _plan_value("crit")
 	if str(attacker.gladiator.role) == "Viper":
@@ -524,6 +630,16 @@ func _roll_damage(attacker, target, peak: bool) -> int:
 	base *= float(arena_condition.get("damage", 1.0))
 	base *= attacker.gladiator.fatigue_damage_multiplier()
 	base *= 1.0 + _favor_bonus(attacker.side) * 0.8
+	base *= float(attacker.role_data.get("damage", 1.0))
+	base *= 1.0 + float(target.role_data.get("incoming_damage", 0.0))
+	if attacker.role_id == "Marksman" and target.position != "Front":
+		base *= float(attacker.role_data.get("backline_damage", 1.0))
+	if attacker.role_id == "Flanker" and target.position != "Front":
+		base *= 1.0 + float(attacker.role_data.get("backline_pressure", 0.0))
+	if target.role_id == "Bulwark" and attacker.position == "Front" and attacker.lane == target.lane:
+		base *= 0.84
+	if _team_has_role(target.side, "Warden") and target.role_id != "Warden":
+		base *= 0.97
 	if attacker.side == "player":
 		base *= 1.0 + _plan_value("damage")
 	if target.side == "player":
@@ -646,6 +762,10 @@ func _team_payload(team: Array) -> Array[Dictionary]:
 			"name": str(combatant.gladiator.name),
 			"role": str(combatant.gladiator.role),
 			"position": combatant.position,
+			"lane": combatant.lane,
+			"slot": combatant.tactical_slot,
+			"tactical_role": combatant.role_id,
+			"role_data": combatant.role_data.duplicate(true),
 			"hp": maxi(combatant.hp, 0),
 			"max_hp": combatant.max_hp,
 			"alive": combatant.is_active(),
@@ -716,6 +836,14 @@ func _team_label(side: String) -> String:
 	if side == "player":
 		return player_name
 	return enemy_name
+
+
+func _team_has_role(side: String, role_id: String) -> bool:
+	var team: Array = player_team if side == "player" else enemy_team
+	for combatant in team:
+		if combatant.is_active() and combatant.role_id == role_id:
+			return true
+	return false
 
 
 func _name_of(combatant) -> String:

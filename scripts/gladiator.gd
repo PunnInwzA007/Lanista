@@ -25,6 +25,8 @@ const STAR_WEIGHTS := {
 @export var personal_info: Dictionary = {}
 @export var appearance: Dictionary = {}
 @export var role: String = "Viper"
+@export var tactical_role: String = ""
+@export var tactical_slot: String = ""
 @export var stats: Dictionary = {}
 @export var traits: Array[String] = []
 @export var scars: Array[String] = []
@@ -126,6 +128,19 @@ func fatigue_penalty_text() -> String:
 		"Tired":
 			return "TIRED — -5% accuracy, -3% evasion, -10% damage, +55% injury risk."
 	return "FRESH — no fatigue penalty."
+
+
+func combat_role() -> String:
+	if not tactical_role.is_empty():
+		return tactical_role
+	return TacticalRoles.default_role(role)
+
+
+func ensure_tactical_defaults() -> void:
+	if tactical_role.is_empty():
+		tactical_role = TacticalRoles.default_role(role)
+	if tactical_slot.is_empty():
+		tactical_slot = "frontline_center"
 
 
 func add_injury(injury: String, recovery_days: int) -> void:

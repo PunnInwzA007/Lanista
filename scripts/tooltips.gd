@@ -68,6 +68,8 @@ static func fighter(gladiator) -> String:
 		"Quirk: " + str(gladiator.personal_info.get("quirk", "None")),
 		_stat_line(gladiator.stats),
 		"EXP %d/100 / unspent upgrade points %d" % [gladiator.exp, gladiator.upgrade_points],
+		"Tactical role: %s  /  Slot: %s" % [gladiator.combat_role(), TacticalRoles.slot_label(str(gladiator.tactical_slot))],
+		TacticalRoles.role_tooltip(gladiator.combat_role()),
 		"Fatigue %d — %s / Morale %d / Recovery %d day(s)" % [gladiator.fatigue, gladiator.fatigue_badge(), gladiator.get_stat("mor"), gladiator.injury_days],
 		gladiator.fatigue_penalty_text(),
 		"Condition: %s" % ("READY" if gladiator.is_available() else "UNAVAILABLE — REST REQUIRED"),
@@ -91,6 +93,8 @@ static func match_fighter(entry: Dictionary) -> String:
 		position(str(entry.get("position", ""))),
 		_stat_line(stats),
 		"Current health: %d / %d" % [int(entry.get("hp", 0)), int(entry.get("max_hp", 0))],
+		"Tactical role: %s  /  Lane: %s" % [str(entry.get("tactical_role", "")), str(entry.get("lane", ""))],
+		TacticalRoles.role_tooltip(str(entry.get("tactical_role", ""))),
 		"Fatigue: %d — %s" % [int(entry.get("fatigue", 0)), str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty."))],
 	]
 	var personal: Dictionary = entry.get("personal_info", {})

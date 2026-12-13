@@ -6,9 +6,10 @@ const CampManagerScript := preload("res://scripts/camp_manager.gd")
 const Tips := preload("res://scripts/tooltips.gd")
 const FacilitiesData := preload("res://scripts/facilities.gd")
 const HousesData := preload("res://scripts/rival_houses.gd")
+const TacticsData := preload("res://scripts/tactics.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
 
 const MATCH_SCENE := "res://scenes/match_3col.tscn"
-const SLOT_NAMES := ["FRONT", "FRONT", "MID", "BACK"]
 
 var _camp
 var _selected_id: String = ""
@@ -37,6 +38,24 @@ var _handbook_popup: PopupPanel
 var _circuit_popup: PopupPanel
 var _facilities_popup: PopupPanel
 var _calendar_detail: VBoxContainer
+var _nav_buttons: Dictionary = {}
+var _section_views: Dictionary = {}
+var _active_section: String = "home"
+var _home_next: Label
+var _home_summary: VBoxContainer
+var _tactics_grid: GridContainer
+var _tactics_roles: VBoxContainer
+var _tactics_info: VBoxContainer
+var _tactics_selected: String = ""
+var _training_box: VBoxContainer
+var _medical_box: VBoxContainer
+var _training_facilities: VBoxContainer
+var _transfer_box: VBoxContainer
+var _circuit_box: VBoxContainer
+var _scout_level_label: Label
+var _scout_upgrade_button: Button
+var _listing_popup: PopupPanel
+var _listing_price: SpinBox
 
 
 func _ready() -> void:
@@ -67,9 +86,9 @@ func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 20)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 8)
+		margin.add_theme_constant_override("margin_" + side, 18)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 6)
 	add_child(margin)
 
 	var page := VBoxContainer.new()
@@ -78,13 +97,31 @@ func _build_ui() -> void:
 	page.add_child(_build_header())
 	page.add_child(_build_resource_bar())
 
-	var columns := HBoxContainer.new()
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	columns.add_theme_constant_override("separation", 10)
-	columns.add_child(_build_roster_column())
-	columns.add_child(_build_camp_column())
-	columns.add_child(_build_scout_column())
-	page.add_child(columns)
+	var shell := HBoxContainer.new()
+	shell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shell.add_theme_constant_override("separation", 8)
+	page.add_child(shell)
+	shell.add_child(_build_sidebar())
+	var workspace := VBoxContainer.new()
+	workspace.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shell.add_child(workspace)
+
+	_section_views["home"] = _build_home_section()
+	_section_views["squad"] = _build_squad_section()
+	_section_views["tactics"] = _build_tactics_section()
+	_section_views["training"] = _build_training_section()
+	_section_views["scouting"] = _build_scouting_section()
+	_section_views["schedule"] = _build_schedule_section()
+	_section_views["handbook"] = _build_handbook_section()
+	for section_id in _section_views:
+		var view: Control = _section_views[section_id]
+		view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		view.visible = false
+		workspace.add_child(view)
+	_section_views["home"].visible = true
+	_nav_buttons["home"].set_pressed_no_signal(true)
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
@@ -96,6 +133,79 @@ func _build_ui() -> void:
 	page.add_child(footer)
 
 
+func _build_sidebar() -> Control:
+	var panel := UI.panel(UI.CARD_INNER, UI.BORDER, 10)
+	panel.custom_minimum_size = Vector2(186, 0)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var pad := UI.padding(9, 12)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	pad.add_child(box)
+	box.add_child(UI.label("LUDUS", 9, UI.DIM))
+	box.add_child(UI.label("NAVIGATION", 11, UI.GOLD))
+	box.add_child(UI.divider())
+	var group := ButtonGroup.new()
+	group.allow_unpress = false
+	var sections := [
+		["home", "HOME", "Overview, recent feed, and next bout."],
+		["squad", "SQUAD", "Roster, profiles, fatigue, EXP, and lineup."],
+		["tactics", "TACTICS", "3x3 formation, nine roles, and posture."],
+		["training", "TRAINING & MEDICAL", "Drills, rest, injuries, and facilities."],
+		["scouting", "SCOUTING & TRANSFERS", "Scout network, prospects, market, and listings."],
+		["schedule", "SCHEDULE & CIRCUIT", "Calendar, circuit table, rivalries, briefing."],
+		["handbook", "HANDBOOK & MEMORIAL", "Rules and fallen gladiators."],
+	]
+	for entry in sections:
+		var button := Button.new()
+		button.text = str(entry[1])
+		button.tooltip_text = str(entry[2])
+		button.toggle_mode = true
+		button.button_group = group
+		button.custom_minimum_size = Vector2(0, 38)
+		button.focus_mode = Control.FOCUS_ALL
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_font_size_override("font_size", 10)
+		button.pressed.connect(_switch_section.bind(str(entry[0])))
+		UI.style_region_button(button)
+		_nav_buttons[str(entry[0])] = button
+		box.add_child(button)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(spacer)
+	box.add_child(UI.label("ZERO DAILY UPKEEP", 8, UI.SUCCESS))
+	box.add_child(UI.label("No clipped controls. No hidden costs.", 8, UI.DIM))
+	panel.add_child(pad)
+	return panel
+
+
+func _switch_section(section_id: String) -> void:
+	if not _section_views.has(section_id):
+		return
+	_active_section = section_id
+	for id in _section_views:
+		_section_views[id].visible = str(id) == section_id
+	for id in _nav_buttons:
+		_nav_buttons[id].set_pressed_no_signal(str(id) == section_id)
+	if section_id == "home":
+		_refresh_home()
+	elif section_id == "squad":
+		_refresh_roster()
+		_refresh_detail()
+		_refresh_lineup()
+	elif section_id == "tactics":
+		_refresh_tactics()
+	elif section_id == "training":
+		_refresh_training()
+	elif section_id == "scouting":
+		_refresh_scouts()
+		_refresh_transfers()
+	elif section_id == "schedule":
+		_refresh_tournament()
+		_refresh_circuit_section()
+	elif section_id == "handbook":
+		_refresh_memorial()
+
+
 func _build_header() -> Control:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 16)
@@ -105,30 +215,22 @@ func _build_header() -> Control:
 	brand.add_child(UI.label(str(_camp.house_name).to_upper(), 24, UI.GOLD))
 	brand.add_child(UI.label("LANISTA  /  LUDUS MANAGEMENT  /  CAMP & SCOUTING", 9, UI.MUTED))
 	header.add_child(brand)
-	var handbook := Button.new()
-	handbook.text = "HANDBOOK"
-	handbook.tooltip_text = "How the camp, calendar, combat, EXP, injuries, and surrender flow work."
-	handbook.custom_minimum_size = Vector2(110, 28)
-	handbook.focus_mode = Control.FOCUS_ALL
-	handbook.pressed.connect(_open_handbook_popup)
-	UI.style_secondary_button(handbook)
-	header.add_child(handbook)
-	var circuit_button := Button.new()
-	circuit_button.text = "CIRCUIT"
-	circuit_button.tooltip_text = "Arena circuit standings, rival houses, and your season record."
-	circuit_button.custom_minimum_size = Vector2(92, 28)
-	circuit_button.focus_mode = Control.FOCUS_ALL
-	circuit_button.pressed.connect(_open_circuit_popup)
-	UI.style_secondary_button(circuit_button)
-	header.add_child(circuit_button)
-	var facilities_button := Button.new()
-	facilities_button.text = "FACILITIES"
-	facilities_button.tooltip_text = "Upgrade the training yard, infirmary, scout hall, and market contacts."
-	facilities_button.custom_minimum_size = Vector2(104, 28)
-	facilities_button.focus_mode = Control.FOCUS_ALL
-	facilities_button.pressed.connect(_open_facilities_popup)
-	UI.style_secondary_button(facilities_button)
-	header.add_child(facilities_button)
+	var schedule := Button.new()
+	schedule.text = "SCHEDULE"
+	schedule.tooltip_text = "Open the calendar and circuit workspace."
+	schedule.custom_minimum_size = Vector2(92, 28)
+	schedule.focus_mode = Control.FOCUS_ALL
+	schedule.pressed.connect(_switch_section.bind("schedule"))
+	UI.style_secondary_button(schedule)
+	header.add_child(schedule)
+	var advance := Button.new()
+	advance.text = "ADVANCE DAY"
+	advance.tooltip_text = "Advance the calendar. No daily upkeep is charged."
+	advance.custom_minimum_size = Vector2(110, 28)
+	advance.focus_mode = Control.FOCUS_ALL
+	advance.pressed.connect(_on_advance_day)
+	UI.style_secondary_button(advance)
+	header.add_child(advance)
 	_roster_count_label = UI.label("4 FIGHTERS", 11, UI.MUTED)
 	_roster_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_roster_count_label)
@@ -171,111 +273,337 @@ func _row_metric(parent: HBoxContainer, label_text: String, variable_name: Strin
 	parent.add_child(box)
 
 
-func _build_roster_column() -> Control:
-	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
-	panel.custom_minimum_size = Vector2(280, 0)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var padding := UI.padding(12, 10)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 7)
-	padding.add_child(body)
-	panel.add_child(padding)
+func _build_home_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var overview := UI.panel(UI.PANEL, UI.BORDER, 12)
+	overview.custom_minimum_size = Vector2(360, 0)
+	var pad := UI.padding(18, 16)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.add_child(UI.label("LUDUS OVERVIEW", 18, UI.GOLD))
+	box.add_child(UI.label(str(_camp.house_name), 13, UI.TEXT))
+	_home_summary = VBoxContainer.new()
+	_home_summary.add_theme_constant_override("separation", 5)
+	box.add_child(_home_summary)
+	box.add_child(UI.divider())
+	box.add_child(UI.label("NEXT BOUT", 10, UI.MUTED))
+	_home_next = UI.label("No scheduled bout.", 10, UI.TEXT)
+	_home_next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_home_next)
+	var quick := HBoxContainer.new()
+	quick.add_theme_constant_override("separation", 6)
+	var schedule := Button.new()
+	schedule.text = "SCHEDULE"
+	schedule.custom_minimum_size = Vector2(110, 30)
+	schedule.pressed.connect(_switch_section.bind("schedule"))
+	UI.style_secondary_button(schedule)
+	quick.add_child(schedule)
+	var squad := Button.new()
+	squad.text = "SQUAD"
+	squad.custom_minimum_size = Vector2(90, 30)
+	squad.pressed.connect(_switch_section.bind("squad"))
+	UI.style_secondary_button(squad)
+	quick.add_child(squad)
+	box.add_child(quick)
+	pad.add_child(box)
+	overview.add_child(pad)
+	row.add_child(overview)
 
-	var header := HBoxContainer.new()
-	header.add_child(UI.label("ROSTER", 12, UI.GOLD))
-	var hint := UI.label("select a fighter to train or deploy", 9, UI.MUTED)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(hint)
-	body.add_child(header)
+	var feed := UI.panel(UI.PANEL, UI.BORDER, 12)
+	feed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var feed_pad := UI.padding(16, 14)
+	var feed_box := VBoxContainer.new()
+	feed_box.add_theme_constant_override("separation", 8)
+	feed_box.add_child(UI.label("RECENT MATCH / DOWNTIME FEED", 13, UI.GOLD))
+	var log_panel := UI.panel(UI.CARD_INNER, UI.BORDER, 6)
+	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_label = RichTextLabel.new()
+	_log_label.bbcode_enabled = true
+	_log_label.scroll_following = true
+	_log_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_label.custom_minimum_size = Vector2(0, 220)
+	_log_label.add_theme_font_size_override("normal_font_size", 10)
+	_log_label.add_theme_color_override("default_color", UI.MUTED)
+	var log_pad := UI.padding(10, 8)
+	log_pad.add_child(_log_label)
+	log_panel.add_child(log_pad)
+	feed_box.add_child(log_panel)
+	feed_pad.add_child(feed_box)
+	feed.add_child(feed_pad)
+	row.add_child(feed)
+	return row
 
+
+func _build_squad_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var roster_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	roster_panel.custom_minimum_size = Vector2(300, 0)
+	var roster_pad := UI.padding(12, 10)
+	var roster_box := VBoxContainer.new()
+	roster_box.add_theme_constant_override("separation", 6)
+	var roster_head := HBoxContainer.new()
+	roster_head.add_child(UI.label("SQUAD", 13, UI.GOLD))
+	var count := UI.label("%d fighters" % _camp.get_roster().size(), 9, UI.MUTED)
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_head.add_child(count)
+	roster_box.add_child(roster_head)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0, 165)
 	UI.style_scrollbar(scroll.get_v_scroll_bar())
 	_roster_list = VBoxContainer.new()
-	_roster_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_roster_list.add_theme_constant_override("separation", 5)
+	_roster_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_roster_list)
-	body.add_child(scroll)
+	roster_box.add_child(scroll)
+	roster_pad.add_child(roster_box)
+	roster_panel.add_child(roster_pad)
+	row.add_child(roster_panel)
 
-	var detail_panel := UI.panel(UI.CARD_INNER, UI.BORDER, 8)
+	var detail_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI.style_scrollbar(detail_scroll.get_v_scroll_bar())
 	_detail_body = VBoxContainer.new()
-	_detail_body.add_theme_constant_override("separation", 4)
-	var detail_pad := UI.padding(10, 8)
-	detail_pad.add_child(_detail_body)
+	_detail_body.add_theme_constant_override("separation", 5)
+	_detail_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.add_child(_detail_body)
+	var detail_pad := UI.padding(14, 12)
+	detail_pad.add_child(detail_scroll)
 	detail_panel.add_child(detail_pad)
-	body.add_child(detail_panel)
-	return panel
+	row.add_child(detail_panel)
 
-
-func _build_camp_column() -> Control:
-	var panel := UI.panel(UI.PANEL, UI.BORDER, 12)
-	panel.custom_minimum_size = Vector2(310, 0)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var padding := UI.padding(12, 10)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 7)
-	padding.add_child(body)
-	panel.add_child(padding)
-	body.add_child(UI.label("LINEUP & BRACKET", 12, UI.GOLD))
-
+	var lineup_panel := UI.panel(UI.CARD, UI.BORDER, 12)
+	lineup_panel.custom_minimum_size = Vector2(270, 0)
+	var lineup_pad := UI.padding(12, 10)
+	var lineup_box := VBoxContainer.new()
+	lineup_box.add_theme_constant_override("separation", 6)
+	lineup_box.add_child(UI.label("STARTING FOUR", 12, UI.GOLD))
 	_lineup_list = VBoxContainer.new()
 	_lineup_list.add_theme_constant_override("separation", 4)
-	body.add_child(_lineup_list)
+	lineup_box.add_child(_lineup_list)
+	lineup_box.add_child(UI.label("Formation and roles live in Tactics.", 8, UI.DIM))
+	var tactics := Button.new()
+	tactics.text = "OPEN TACTICS"
+	tactics.custom_minimum_size = Vector2(0, 30)
+	tactics.pressed.connect(_switch_section.bind("tactics"))
+	UI.style_secondary_button(tactics)
+	lineup_box.add_child(tactics)
+	lineup_pad.add_child(lineup_box)
+	lineup_panel.add_child(lineup_pad)
+	row.add_child(lineup_panel)
+	return row
 
-	var lineup_buttons := HBoxContainer.new()
-	lineup_buttons.add_theme_constant_override("separation", 8)
+
+func _build_tactics_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var board_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	board_panel.custom_minimum_size = Vector2(390, 0)
+	var board_pad := UI.padding(14, 12)
+	var board_box := VBoxContainer.new()
+	board_box.add_theme_constant_override("separation", 7)
+	board_box.add_child(UI.label("3x3 BATTLE GRID", 14, UI.GOLD))
+	board_box.add_child(UI.label("Click a fighter, then an empty or occupied slot. Occupied slots swap.", 9, UI.MUTED))
+	_tactics_grid = GridContainer.new()
+	_tactics_grid.columns = 3
+	_tactics_grid.add_theme_constant_override("h_separation", 5)
+	_tactics_grid.add_theme_constant_override("v_separation", 5)
+	board_box.add_child(_tactics_grid)
+	board_pad.add_child(board_box)
+	board_panel.add_child(board_pad)
+	row.add_child(board_panel)
+
+	var roles_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	roles_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var roles_pad := UI.padding(14, 12)
+	var roles_box := VBoxContainer.new()
+	roles_box.add_theme_constant_override("separation", 5)
+	roles_box.add_child(UI.label("ROLE ASSIGNMENT", 14, UI.GOLD))
+	_tactics_info = VBoxContainer.new()
+	_tactics_info.add_theme_constant_override("separation", 3)
+	roles_box.add_child(_tactics_info)
+	var roles_scroll := ScrollContainer.new()
+	roles_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roles_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roles_scroll.custom_minimum_size = Vector2(0, 180)
+	UI.style_scrollbar(roles_scroll.get_v_scroll_bar())
+	_tactics_roles = VBoxContainer.new()
+	_tactics_roles.add_theme_constant_override("separation", 3)
+	roles_scroll.add_child(_tactics_roles)
+	roles_box.add_child(roles_scroll)
+	roles_pad.add_child(roles_box)
+	roles_panel.add_child(roles_pad)
+	row.add_child(roles_panel)
+	return row
+
+
+func _build_training_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var training_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	training_panel.custom_minimum_size = Vector2(370, 0)
+	var train_pad := UI.padding(14, 12)
+	_training_box = VBoxContainer.new()
+	_training_box.add_theme_constant_override("separation", 6)
+	train_pad.add_child(_training_box)
+	training_panel.add_child(train_pad)
+	row.add_child(training_panel)
+
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 8)
+	var medical_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	var medical_pad := UI.padding(14, 12)
+	_medical_box = VBoxContainer.new()
+	_medical_box.add_theme_constant_override("separation", 4)
+	medical_pad.add_child(_medical_box)
+	medical_panel.add_child(medical_pad)
+	right.add_child(medical_panel)
+	var facility_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	facility_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var facility_pad := UI.padding(14, 12)
+	_training_facilities = VBoxContainer.new()
+	_training_facilities.add_theme_constant_override("separation", 5)
+	facility_pad.add_child(_training_facilities)
+	facility_panel.add_child(facility_pad)
+	right.add_child(facility_panel)
+	row.add_child(right)
+	return row
+
+
+func _build_scouting_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var scout_column := _build_scout_column()
+	scout_column.custom_minimum_size = Vector2(420, 0)
+	row.add_child(scout_column)
+	var transfer_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	transfer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var transfer_pad := UI.padding(14, 12)
+	var transfer_scroll := ScrollContainer.new()
+	transfer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	transfer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI.style_scrollbar(transfer_scroll.get_v_scroll_bar())
+	_transfer_box = VBoxContainer.new()
+	_transfer_box.add_theme_constant_override("separation", 6)
+	_transfer_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	transfer_scroll.add_child(_transfer_box)
+	transfer_pad.add_child(transfer_scroll)
+	transfer_panel.add_child(transfer_pad)
+	row.add_child(transfer_panel)
+	return row
+
+
+func _build_schedule_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var schedule := UI.panel(UI.PANEL, UI.BORDER, 12)
+	schedule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var schedule_pad := UI.padding(14, 12)
+	var schedule_box := VBoxContainer.new()
+	schedule_box.add_theme_constant_override("separation", 6)
+	schedule_box.add_child(UI.label("SCHEDULE & CIRCUIT", 15, UI.GOLD))
+	var quick := HBoxContainer.new()
+	quick.add_theme_constant_override("separation", 6)
 	var advance := Button.new()
 	advance.text = "ADVANCE DAY"
-	advance.tooltip_text = "Advance to the next day. No daily upkeep is charged; scout reports expire and unplayed scheduled offers are marked missed."
-	advance.custom_minimum_size = Vector2(140, 30)
-	advance.focus_mode = Control.FOCUS_ALL
+	advance.custom_minimum_size = Vector2(120, 30)
 	advance.pressed.connect(_on_advance_day)
 	UI.style_secondary_button(advance)
-	lineup_buttons.add_child(advance)
-	var calendar_button := Button.new()
-	calendar_button.text = "CALENDAR"
-	calendar_button.tooltip_text = "Open the monthly calendar, inspect dates, enter a scheduled bout, or advance the day."
-	calendar_button.custom_minimum_size = Vector2(110, 30)
-	calendar_button.focus_mode = Control.FOCUS_ALL
-	calendar_button.pressed.connect(_open_calendar_popup)
-	UI.style_secondary_button(calendar_button)
-	lineup_buttons.add_child(calendar_button)
-	var upkeep_label := UI.label("No daily upkeep. Advance for downtime.", 9, UI.MUTED)
-	upkeep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lineup_buttons.add_child(upkeep_label)
-	body.add_child(lineup_buttons)
-
-	body.add_child(UI.divider())
+	quick.add_child(advance)
+	var calendar := Button.new()
+	calendar.text = "MONTH CALENDAR"
+	calendar.custom_minimum_size = Vector2(130, 30)
+	calendar.pressed.connect(_open_calendar_popup)
+	UI.style_secondary_button(calendar)
+	quick.add_child(calendar)
+	schedule_box.add_child(quick)
 	_tournament_box = VBoxContainer.new()
-	_tournament_box.add_theme_constant_override("separation", 5)
-	body.add_child(_tournament_box)
+	_tournament_box.add_theme_constant_override("separation", 4)
+	schedule_box.add_child(_tournament_box)
+	schedule_pad.add_child(schedule_box)
+	schedule.add_child(schedule_pad)
+	row.add_child(schedule)
 
-	body.add_child(UI.divider())
-	body.add_child(UI.label("CAMP LOG", 10, UI.MUTED))
-	var log_panel := UI.panel(UI.CARD_INNER, UI.BORDER, 6)
-	_log_label = RichTextLabel.new()
-	_log_label.bbcode_enabled = true
-	_log_label.fit_content = false
-	_log_label.scroll_following = true
-	_log_label.custom_minimum_size = Vector2(0, 70)
-	_log_label.add_theme_font_size_override("normal_font_size", 10)
-	_log_label.add_theme_color_override("default_color", UI.MUTED)
-	var log_pad := UI.padding(8, 5)
-	log_pad.add_child(_log_label)
-	log_panel.add_child(log_pad)
-	body.add_child(log_panel)
+	var circuit_panel := UI.panel(UI.PANEL, UI.BORDER, 12)
+	circuit_panel.custom_minimum_size = Vector2(430, 0)
+	var circuit_pad := UI.padding(14, 12)
+	var circuit_scroll := ScrollContainer.new()
+	circuit_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	circuit_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI.style_scrollbar(circuit_scroll.get_v_scroll_bar())
+	_circuit_box = VBoxContainer.new()
+	_circuit_box.add_theme_constant_override("separation", 4)
+	_circuit_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	circuit_scroll.add_child(_circuit_box)
+	circuit_pad.add_child(circuit_scroll)
+	circuit_panel.add_child(circuit_pad)
+	row.add_child(circuit_panel)
+	return row
 
-	body.add_child(UI.label("MEMORIAL", 10, UI.MUTED))
+
+func _build_handbook_section() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var guide := UI.panel(UI.PANEL, UI.BORDER, 12)
+	guide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var guide_pad := UI.padding(18, 14)
+	guide_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guide_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var guide_text := RichTextLabel.new()
+	guide_text.bbcode_enabled = true
+	guide_text.fit_content = false
+	guide_text.scroll_active = true
+	guide_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guide_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	guide_text.custom_minimum_size = Vector2(0, 260)
+	guide_text.add_theme_font_size_override("normal_font_size", 9)
+	guide_text.add_theme_font_size_override("bold_font_size", 10)
+	guide_text.add_theme_color_override("default_color", UI.MUTED)
+	var guide_lines := "[b][color=#%s]LUDUS HANDBOOK[/color][/b]\n" % UI.GOLD.to_html(false)
+	for section in _handbook_sections():
+		guide_lines += "\n[b][color=#%s]%s[/color][/b]\n%s\n" % [
+			UI.WARNING.to_html(false), str(section[0]), str(section[1])
+		]
+	guide_text.text = guide_lines
+	guide_pad.add_child(guide_text)
+	guide.add_child(guide_pad)
+	row.add_child(guide)
+	var memorial := UI.panel(UI.PANEL, UI.BORDER, 12)
+	memorial.custom_minimum_size = Vector2(350, 0)
+	var memorial_pad := UI.padding(16, 14)
+	var memorial_box := VBoxContainer.new()
+	memorial_box.add_theme_constant_override("separation", 5)
+	memorial_box.add_child(UI.label("MEMORIAL", 15, UI.GOLD))
+	memorial_box.add_child(UI.label("The fallen are not forgotten.", 9, UI.DIM))
 	_memorial_box = VBoxContainer.new()
-	_memorial_box.add_theme_constant_override("separation", 2)
-	body.add_child(_memorial_box)
-	return panel
+	_memorial_box.add_theme_constant_override("separation", 3)
+	memorial_box.add_child(_memorial_box)
+	memorial_pad.add_child(memorial_box)
+	memorial.add_child(memorial_pad)
+	row.add_child(memorial)
+	return row
+
+
+func _handbook_sections() -> Array:
+	return [
+		["THE LOOP", "Enter a dated bout from the calendar or active bracket → fight 4v4 → return to camp → train, rest, scout, and sign. Scheduled offers are spaced 4–7 days apart."],
+		["COMBAT", "x0 freezes the fight; x1/x2/x5/x10 set speed. The gold gauge is the round clock. Switch tactics mid-match. Surrender triggers a Thumb Up/Down roll weighted by intensity."],
+		["ARENA & CROWD", "Every bout has an arena condition. Hits, crits, and kills swing the crowd-favor bar; the favored side gains a small accuracy, crit, and damage edge. Crowd surges are announced in the log."],
+		["CIRCUIT", "Eight rival houses contest the arena circuit. Wins earn 3 points and move the standings; repeated bouts build rivalry. The CIRCUIT panel shows the table and your next fixture."],
+		["TACTICS", "The 3x3 grid has three depths and three lanes. Lanes affect flanking, reach, and vulnerability. The nine roles each have a clear upside and downside; read their tooltips before deployment."],
+		["FIGHTERS", "Star rating = role-weighted stats plus lore. Every 100 EXP grants an unspent upgrade point for the stat of your choice. Fatigue is a rotation mechanic: Fresh fighters are clean; Tired and Exhausted fighters lose accuracy, evasion, and damage and face much higher injury risk. At 90+ fatigue, deployment is blocked until rest."],
+		["CAMP ECONOMY", "There is no daily upkeep. Gold is spent on signings, training, rest, tournament entry, scouting levels, and facilities; purses, downtime events, and transfers bring it back."],
+		["FACILITIES", "Permanent upgrades improve training gain, injury recovery, scout-report duration, and market fees. Open TRAINING & MEDICAL to spend gold on the ludus itself."],
+		["CALENDAR", "The calendar uses real dates starting December 2026. Inspect the month grid, enter today's bout, skip an offer, or advance the day for recovery and training."],
+	]
 
 
 func _build_scout_column() -> Control:
@@ -334,6 +662,19 @@ func _build_scout_column() -> Control:
 
 	_scout_status = UI.label("Scout reports last 3 days.", 10, UI.MUTED)
 	body.add_child(_scout_status)
+	var level_row := HBoxContainer.new()
+	level_row.add_theme_constant_override("separation", 6)
+	_scout_level_label = UI.label("SCOUT Lv. 1", 10, UI.GOLD)
+	_scout_level_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_row.add_child(_scout_level_label)
+	_scout_upgrade_button = Button.new()
+	_scout_upgrade_button.text = "UPGRADE"
+	_scout_upgrade_button.custom_minimum_size = Vector2(92, 26)
+	_scout_upgrade_button.focus_mode = Control.FOCUS_ALL
+	_scout_upgrade_button.pressed.connect(_on_upgrade_scout)
+	UI.style_secondary_button(_scout_upgrade_button)
+	level_row.add_child(_scout_upgrade_button)
+	body.add_child(level_row)
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -363,16 +704,353 @@ func _refresh_all() -> void:
 	_refresh_log()
 	_refresh_memorial()
 	_refresh_scouts()
+	_refresh_home()
+	_refresh_tactics()
+	_refresh_training()
+	_refresh_transfers()
+	_refresh_circuit_section()
 
 
 func _refresh_resources() -> void:
 	_gold_label.text = str(_camp.gold)
 	_rep_label.text = str(_camp.reputation)
 	_day_label.text = _camp.date_label(_camp.day)
-	_circuit_label.text = _camp.circuit_record_text()
+	var rank := _circuit_player_rank()
+	_circuit_label.text = "#%d  %s" % [rank, _camp.circuit_record_text()]
 	_record_label.text = str(_camp.championships)
 	_roster_count_label.text = "%d FIGHTERS" % _camp.get_roster().size()
 	_upkeep_label.text = "No daily upkeep"
+
+
+func _refresh_home() -> void:
+	if _home_summary == null:
+		return
+	UI.clear_children(_home_summary)
+	var leaders: Array = _camp.get_circuit_standings()
+	var rank := _circuit_player_rank()
+	for line in [
+		"Record: %s" % _camp.circuit_record_text(),
+		"Circuit rank: #%d of %d" % [rank, leaders.size()],
+		"Treasury: %dG    Reputation: %d" % [_camp.gold, _camp.reputation],
+		"Roster: %d fighters    Scout: %s" % [
+			_camp.get_roster().size(),
+			("Lv. %d" % _camp.scout_level) if _camp.scout_level > 0 else "none",
+		],
+	]:
+		_home_summary.add_child(UI.label(line, 10, UI.TEXT))
+	var ready := 0
+	var tired := 0
+	var exhausted := 0
+	for fighter in _camp.get_roster():
+		match fighter.fatigue_state():
+			"Fresh":
+				ready += 1
+			"Tired":
+				tired += 1
+			"Exhausted":
+				exhausted += 1
+	_home_summary.add_child(UI.label("Condition: %d fresh / %d tired / %d exhausted" % [ready, tired, exhausted], 9, UI.WARNING if tired + exhausted > 0 else UI.SUCCESS))
+	if not _home_next == null:
+		var next := ""
+		if not _camp.pending_match.is_empty():
+			next = "Round %d vs %s — %dG purse." % [
+				int(_camp.tournament.get("round", 1)),
+				str(_camp.pending_match.get("enemy_name", "")),
+				int(_camp.pending_match.get("purse", 0)),
+			]
+		else:
+			var upcoming: Array = _camp.get_calendar_upcoming(1)
+			if not upcoming.is_empty():
+				var event: Dictionary = upcoming[0]
+				next = "%s — %s vs %s, %dG purse." % [
+					_camp.date_label(int(event.get("day", 0))),
+					str(event.get("tier_name", "")),
+					str(event.get("house_name", event.get("opponent_name", ""))),
+					int(event.get("purse", 0)),
+				]
+		_home_next.text = next if not next.is_empty() else "No bout scheduled. Advance the calendar."
+	_refresh_log()
+
+
+func _refresh_tactics() -> void:
+	if _tactics_grid == null:
+		return
+	UI.clear_children(_tactics_grid)
+	var slots: Array = _camp.get_tactical_slots()
+	if _tactics_selected.is_empty():
+		for entry in slots:
+			if not str(entry.get("fighter_id", "")).is_empty():
+				_tactics_selected = str(entry.get("fighter_id", ""))
+				break
+	var group := ButtonGroup.new()
+	group.allow_unpress = false
+	for entry in slots:
+		var button := Button.new()
+		var fighter_id := str(entry.get("fighter_id", ""))
+		var role_id := str(entry.get("role", ""))
+		button.text = "%s\n%s\n%s" % [
+			str(entry.get("name", "—")),
+			role_id if not role_id.is_empty() else "EMPTY",
+			TacticalData.slot_label(str(entry.get("slot", ""))),
+		]
+		button.toggle_mode = true
+		button.button_group = group
+		button.custom_minimum_size = Vector2(108, 70)
+		button.focus_mode = Control.FOCUS_ALL
+		button.add_theme_font_size_override("font_size", 8)
+		button.set_pressed_no_signal(not fighter_id.is_empty() and fighter_id == _tactics_selected)
+		button.disabled = fighter_id.is_empty() and _tactics_selected.is_empty()
+		var slot := str(entry.get("slot", ""))
+		button.tooltip_text = "%s\n%s\nClick to select, or move the selected fighter here." % [
+			TacticalData.slot_label(slot),
+			role_id if not role_id.is_empty() else "Empty slot",
+		]
+		button.pressed.connect(_on_tactics_slot.bind(slot))
+		UI.style_region_button(button)
+		_tactics_grid.add_child(button)
+
+	UI.clear_children(_tactics_info)
+	var selected = _camp.find_gladiator(_tactics_selected)
+	if selected != null:
+		_tactics_info.add_child(UI.label("%s  /  %s" % [str(selected.name), selected.combat_role()], 11, UI.TEXT))
+		_tactics_info.add_child(UI.label("Class: %s  /  %s  /  %s" % [
+			str(selected.role), selected.fatigue_badge(), TacticalData.slot_label(str(selected.tactical_slot))
+		], 9, UI.MUTED))
+		_tactics_info.add_child(UI.label(TacticalData.role_tooltip(selected.combat_role()), 9, UI.MUTED))
+		var clear := Button.new()
+		clear.text = "CLEAR SELECTION"
+		clear.custom_minimum_size = Vector2(0, 24)
+		clear.pressed.connect(func(): _tactics_selected = ""; _refresh_tactics())
+		UI.style_secondary_button(clear)
+		_tactics_info.add_child(clear)
+	else:
+		_tactics_info.add_child(UI.label("Select a fighter on the grid.", 10, UI.MUTED))
+
+	UI.clear_children(_tactics_roles)
+	var current_role: String = selected.combat_role() if selected != null else ""
+	for row_id in TacticalData.ROWS:
+		_tactics_roles.add_child(UI.label(str(TacticalData.ROW_LABELS.get(row_id, row_id)).to_upper(), 9, UI.WARNING))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		for role_id in TacticalData.roles_for_row(row_id):
+			var role_button := Button.new()
+			role_button.text = str(role_id)
+			role_button.toggle_mode = true
+			role_button.custom_minimum_size = Vector2(0, 26)
+			role_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			role_button.add_theme_font_size_override("font_size", 8)
+			role_button.tooltip_text = TacticalData.role_tooltip(str(role_id))
+			role_button.set_pressed_no_signal(str(role_id) == current_role)
+			role_button.disabled = selected == null
+			role_button.pressed.connect(_on_tactics_role.bind(str(role_id)))
+			UI.style_region_button(role_button)
+			row.add_child(role_button)
+		_tactics_roles.add_child(row)
+	var posture_label := UI.label("POSTURE", 9, UI.MUTED)
+	_tactics_roles.add_child(posture_label)
+	var posture_row := HBoxContainer.new()
+	posture_row.add_theme_constant_override("separation", 3)
+	for plan_id in TacticsData.ORDER:
+		var plan := TacticsData.get_plan(str(plan_id))
+		var plan_button := Button.new()
+		plan_button.text = str(plan.get("name", plan_id))
+		plan_button.toggle_mode = true
+		plan_button.custom_minimum_size = Vector2(0, 26)
+		plan_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		plan_button.add_theme_font_size_override("font_size", 8)
+		plan_button.tooltip_text = "%s\n%s" % [str(plan.get("summary", "")), str(plan.get("tradeoff", ""))]
+		plan_button.set_pressed_no_signal(str(plan_id) == _camp.tactical_posture)
+		plan_button.pressed.connect(_on_posture_pressed.bind(str(plan_id)))
+		UI.style_region_button(plan_button)
+		posture_row.add_child(plan_button)
+	_tactics_roles.add_child(posture_row)
+
+
+func _refresh_training() -> void:
+	if _training_box == null:
+		return
+	UI.clear_children(_training_box)
+	_training_box.add_child(UI.label("TRAINING & DRILLS", 14, UI.GOLD))
+	var fighter = _camp.find_gladiator(_selected_id)
+	if fighter == null:
+		_training_box.add_child(UI.label("Select a fighter in Squad first.", 10, UI.MUTED))
+	else:
+		_training_box.add_child(UI.label("%s  /  %s  /  %s" % [str(fighter.name), str(fighter.role), fighter.fatigue_badge()], 11, UI.TEXT))
+		_training_box.add_child(UI.label(fighter.fatigue_penalty_text(), 9, UI.WARNING if fighter.fatigue_state() != "Fresh" else UI.SUCCESS))
+		_training_box.add_child(UI.label("EXP %d/100  /  UNSET PTS %d  /  INJURY %s" % [
+			fighter.exp, fighter.upgrade_points, ("%d day(s)" % fighter.injury_days) if fighter.injury_days > 0 else "none"
+		], 9, UI.MUTED))
+		var drills := HBoxContainer.new()
+		drills.add_theme_constant_override("separation", 4)
+		for stat_id in ["str", "agi", "vit", "skl", "mor"]:
+			var button := Button.new()
+			button.text = str(stat_id).to_upper()
+			button.custom_minimum_size = Vector2(0, 30)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.tooltip_text = Tips.stat(str(stat_id)) + "\n\nTrain for %d gold. Adds fatigue and injury risk." % CampManagerScript.TRAIN_COST
+			button.disabled = not fighter.is_available() or _camp.gold < CampManagerScript.TRAIN_COST
+			button.pressed.connect(_on_train.bind(fighter, str(stat_id)))
+			UI.style_secondary_button(button)
+			drills.add_child(button)
+		_training_box.add_child(drills)
+		var rest := Button.new()
+		rest.text = "REST  —  %dG  /  -55 FATIGUE" % CampManagerScript.REST_COST
+		rest.custom_minimum_size = Vector2(0, 30)
+		rest.disabled = _camp.gold < CampManagerScript.REST_COST
+		rest.pressed.connect(_on_rest.bind(fighter))
+		UI.style_secondary_button(rest)
+		_training_box.add_child(rest)
+		var list_button := Button.new()
+		list_button.text = "LIST FOR SALE (CUSTOM PRICE)"
+		list_button.custom_minimum_size = Vector2(0, 30)
+		list_button.disabled = _camp.lineup.has(str(fighter.id))
+		list_button.tooltip_text = "Custom asking price; overpricing lowers buyer interest."
+		list_button.pressed.connect(_open_listing_popup.bind(fighter))
+		UI.style_secondary_button(list_button)
+		_training_box.add_child(list_button)
+
+	UI.clear_children(_medical_box)
+	_medical_box.add_child(UI.label("MEDICAL & RECOVERY", 13, UI.GOLD))
+	var injured := 0
+	for athlete in _camp.get_roster():
+		if athlete.injury_days > 0 or athlete.is_fatigue_blocked():
+			injured += 1
+			var status := "%s — " % str(athlete.name)
+			if athlete.injury_days > 0:
+				status += "INJURED %dD" % athlete.injury_days
+			else:
+				status += "REST REQUIRED"
+			_medical_box.add_child(UI.label(status + "  /  " + athlete.fatigue_penalty_text(), 9, UI.WARNING if athlete.is_fatigue_blocked() or athlete.injury_days > 0 else UI.MUTED))
+	if injured == 0:
+		_medical_box.add_child(UI.label("No injured or blocked fighters. Rotation is healthy.", 9, UI.SUCCESS))
+
+	UI.clear_children(_training_facilities)
+	_training_facilities.add_child(UI.label("LUDUS FACILITIES", 13, UI.GOLD))
+	_training_facilities.add_child(UI.label("Treasury: %dG  /  permanent upgrades." % _camp.gold, 9, UI.MUTED))
+	for facility_id in FacilitiesData.ORDER:
+		var def: Dictionary = FacilitiesData.get_def(facility_id)
+		var level: int = _camp.facility_level(facility_id)
+		var cost: int = _camp.facility_cost(facility_id)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var info := UI.label("%s Lv.%d — %s" % [str(def.get("name", facility_id)), level, FacilitiesData.effect_for_level(facility_id, level)], 9, UI.MUTED)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(info)
+		var button := Button.new()
+		button.text = "MAX" if cost < 0 else "UP %dG" % cost
+		button.disabled = cost < 0 or _camp.gold < cost
+		button.custom_minimum_size = Vector2(86, 26)
+		button.pressed.connect(_on_upgrade_facility_inline.bind(facility_id))
+		UI.style_secondary_button(button)
+		row.add_child(button)
+		_training_facilities.add_child(row)
+
+
+func _refresh_transfers() -> void:
+	if _transfer_box == null:
+		return
+	UI.clear_children(_transfer_box)
+	_transfer_box.add_child(UI.label("RIVAL-HOUSE TRANSFER MARKET", 13, UI.GOLD))
+	for entry in _camp.get_transfer_market():
+		var fighter = entry.get("gladiator")
+		if fighter == null:
+			continue
+		var row := UI.panel(UI.CARD_INNER, UI.BORDER, 5)
+		var pad := UI.padding(8, 5)
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 5)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_child(UI.label("%s, %d — %s  /  %s" % [str(fighter.name), fighter.age, str(fighter.role), fighter.star_text()], 10, UI.TEXT))
+		info.add_child(UI.label("%s  /  %s  /  %dG" % [str(entry.get("house_name", "")), fighter.fatigue_badge(), int(entry.get("price", 0))], 8, UI.MUTED))
+		hbox.add_child(info)
+		var buy := Button.new()
+		buy.text = "BUY %dG" % int(entry.get("price", 0))
+		buy.custom_minimum_size = Vector2(90, 28)
+		buy.disabled = _camp.gold < int(entry.get("price", 0))
+		buy.pressed.connect(_on_buy_market.bind(str(fighter.id)))
+		UI.style_secondary_button(buy)
+		hbox.add_child(buy)
+		pad.add_child(hbox)
+		row.add_child(pad)
+		_transfer_box.add_child(row)
+
+	_transfer_box.add_child(UI.label("YOUR LISTINGS", 13, UI.GOLD))
+	var listings: Dictionary = _camp.get_transfer_listings()
+	if listings.is_empty():
+		_transfer_box.add_child(UI.label("No fighters listed. Use Squad → fighter profile → LIST FOR SALE.", 9, UI.DIM))
+	for fighter_id in listings:
+		var fighter = _camp.find_gladiator(str(fighter_id))
+		if fighter == null:
+			continue
+		var entry: Dictionary = listings[fighter_id]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var info := UI.label("%s — asking %dG (guide %dG)" % [str(fighter.name), int(entry.get("price", 0)), int(entry.get("market_value", 0))], 9, UI.TEXT)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		var withdraw := Button.new()
+		withdraw.text = "WITHDRAW"
+		withdraw.custom_minimum_size = Vector2(92, 26)
+		withdraw.pressed.connect(_on_unlist.bind(str(fighter_id)))
+		UI.style_secondary_button(withdraw)
+		row.add_child(withdraw)
+		_transfer_box.add_child(row)
+
+	_transfer_box.add_child(UI.label("OFFERS", 13, UI.GOLD))
+	var offers: Array = _camp.get_transfer_offers()
+	if offers.is_empty():
+		_transfer_box.add_child(UI.label("No rival offers yet. Fair prices and calendar days attract buyers.", 9, UI.DIM))
+	for offer in offers:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		var info := UI.label("%s offers %dG for %s" % [str(offer.get("house_name", "")), int(offer.get("price", 0)), str(offer.get("fighter_name", ""))], 9, UI.TEXT)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		var accept := Button.new()
+		accept.text = "ACCEPT"
+		accept.custom_minimum_size = Vector2(78, 26)
+		accept.pressed.connect(_on_accept_offer.bind(str(offer.get("id", ""))))
+		UI.style_secondary_button(accept)
+		row.add_child(accept)
+		var reject := Button.new()
+		reject.text = "REJECT"
+		reject.custom_minimum_size = Vector2(78, 26)
+		reject.pressed.connect(_on_reject_offer.bind(str(offer.get("id", ""))))
+		UI.style_secondary_button(reject)
+		row.add_child(reject)
+		_transfer_box.add_child(row)
+
+
+func _refresh_circuit_section() -> void:
+	if _circuit_box == null:
+		return
+	UI.clear_children(_circuit_box)
+	_circuit_box.add_child(UI.label("ARENA CIRCUIT  /  SEASON STANDINGS", 13, UI.GOLD))
+	_circuit_box.add_child(UI.label("Your record: %s    Rank %d" % [_camp.circuit_record_text(), _circuit_player_rank()], 9, UI.MUTED))
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	for text in ["#", "HOUSE", "P", "W-L", "PTS", "RIV"]:
+		var label := UI.label(text, 8, UI.DIM)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if text == "HOUSE" else Control.SIZE_FILL
+		label.custom_minimum_size = Vector2(0, 0) if text == "HOUSE" else Vector2(34, 0)
+		header.add_child(label)
+	_circuit_box.add_child(header)
+	for row in _camp.get_circuit_standings():
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 4)
+		var rank := UI.label("#%d" % int(row.get("rank", 0)), 8, UI.GOLD if bool(row.get("is_player", false)) else UI.MUTED)
+		rank.custom_minimum_size = Vector2(28, 0)
+		line.add_child(rank)
+		var house := UI.label(str(row.get("name", "")), 9, UI.GOLD if bool(row.get("is_player", false)) else Color(str(row.get("color", "#d3b16b"))))
+		house.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(house)
+		for value in [str(row.get("played", 0)), "%d-%d" % [int(row.get("wins", 0)), int(row.get("losses", 0))], str(row.get("points", 0)), str(row.get("rivalry", 0))]:
+			var cell := UI.label(str(value), 8, UI.MUTED)
+			cell.custom_minimum_size = Vector2(34, 0)
+			line.add_child(cell)
+		_circuit_box.add_child(line)
 
 
 func _refresh_region_buttons() -> void:
@@ -458,6 +1136,10 @@ func _refresh_detail() -> void:
 		upgrade_button.add_theme_color_override("font_color", UI.GOLD)
 		header.add_child(upgrade_button)
 	_detail_body.add_child(header)
+	_detail_body.add_child(UI.label("ROLE: %s  /  SLOT: %s" % [
+		fighter.combat_role(),
+		TacticalData.slot_label(str(fighter.tactical_slot)),
+	], 10, UI.GOLD))
 	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d (%s)  /  EXP %d/100  /  PTS %d" % [
 		RegionsData.region_name(str(fighter.region)),
 		"INJURED %dD" % fighter.injury_days if fighter.injury_days > 0 else "READY",
@@ -561,6 +1243,17 @@ func _refresh_detail() -> void:
 	release_button.add_theme_font_size_override("font_size", 9)
 	release_button.add_theme_color_override("font_color", UI.WARNING)
 	actions.add_child(release_button)
+	var list_button := Button.new()
+	list_button.text = "LIST FOR SALE"
+	list_button.tooltip_text = "Set a custom asking price and attract rival-house offers over advancing days."
+	list_button.custom_minimum_size = Vector2(0, 28)
+	list_button.disabled = _camp.lineup.has(str(fighter.id))
+	list_button.focus_mode = Control.FOCUS_ALL
+	list_button.pressed.connect(_open_listing_popup.bind(fighter))
+	UI.style_secondary_button(list_button)
+	list_button.add_theme_font_size_override("font_size", 9)
+	list_button.add_theme_color_override("font_color", UI.GOLD)
+	actions.add_child(list_button)
 	_detail_body.add_child(actions)
 
 
@@ -573,7 +1266,7 @@ func _refresh_lineup() -> void:
 		var pad := UI.padding(8, 4)
 		var hbox := HBoxContainer.new()
 		hbox.add_theme_constant_override("separation", 7)
-		var slot := UI.label(SLOT_NAMES[index], 9, UI.DIM)
+		var slot := UI.label(TacticalData.slot_short(TacticalData.default_slots()[index]), 9, UI.DIM)
 		slot.custom_minimum_size = Vector2(42, 0)
 		hbox.add_child(slot)
 		var fighter = null
@@ -581,39 +1274,24 @@ func _refresh_lineup() -> void:
 			fighter = _camp.find_gladiator(str(_camp.lineup[index]))
 		if fighter != null:
 			row.tooltip_text = Tips.fighter(fighter)
-			var condition: String = "  /  " + fighter.fatigue_badge()
+			slot.text = TacticalData.slot_short(str(fighter.tactical_slot))
+			slot.custom_minimum_size = Vector2(52, 0)
+			var condition: String = fighter.fatigue_badge()
 			if fighter.injury_days > 0:
-				condition = "  /  INJURED %dD  /  %s" % [fighter.injury_days, fighter.fatigue_badge()]
+				condition = "INJURED %dD · %s" % [fighter.injury_days, fighter.fatigue_badge()]
 			elif fighter.is_fatigue_blocked():
-				condition = "  /  REST REQUIRED  /  %s" % fighter.fatigue_badge()
-			var label := UI.label("%s  /  %s%s" % [str(fighter.name), str(fighter.role), condition], 10, UI.TEXT)
+				condition = "REST REQUIRED · %s" % fighter.fatigue_badge()
+			var info := VBoxContainer.new()
+			info.add_theme_constant_override("separation", 0)
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var name_label := UI.label(str(fighter.name), 9, UI.TEXT)
 			if fighter.fatigue_state() == "Exhausted" or fighter.injury_days > 0:
-				label.add_theme_color_override("font_color", UI.WARNING)
+				name_label.add_theme_color_override("font_color", UI.WARNING)
 			elif fighter.fatigue_state() == "Tired":
-				label.add_theme_color_override("font_color", UI.GOLD)
-			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			hbox.add_child(label)
-			var up := Button.new()
-			up.text = "UP"
-			up.tooltip_text = "Move toward the front of the formation."
-			up.custom_minimum_size = Vector2(28, 22)
-			up.disabled = index == 0
-			up.focus_mode = Control.FOCUS_ALL
-			up.pressed.connect(_on_move_lineup.bind(index, -1))
-			UI.style_region_button(up)
-			up.add_theme_font_size_override("font_size", 8)
-			hbox.add_child(up)
-			var down := Button.new()
-			down.text = "DN"
-			down.tooltip_text = "Move toward the back of the formation."
-			down.custom_minimum_size = Vector2(28, 22)
-			down.disabled = index >= _camp.lineup.size() - 1
-			down.focus_mode = Control.FOCUS_ALL
-			down.pressed.connect(_on_move_lineup.bind(index, 1))
-			UI.style_region_button(down)
-			down.add_theme_font_size_override("font_size", 8)
-			hbox.add_child(down)
-			hbox.add_child(UI.label("TOTAL %d  %s" % [fighter.stat_total(), fighter.star_text()], 9, UI.GOLD))
+				name_label.add_theme_color_override("font_color", UI.GOLD)
+			info.add_child(name_label)
+			info.add_child(UI.label("%s · %s · %d · %s" % [fighter.combat_role(), condition, fighter.stat_total(), fighter.star_text()], 8, UI.MUTED))
+			hbox.add_child(info)
 		else:
 			var empty := UI.label("EMPTY", 10, UI.MUTED)
 			empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -768,8 +1446,32 @@ func _refresh_scouts() -> void:
 		return
 	UI.clear_children(_scout_list)
 	var region_name := RegionsData.region_name(_camp.selected_region())
-	_scout_button.text = "SCOUT " + region_name.to_upper()
-	_scout_status.text = "%d report(s) in camp. Reports last %d days." % [_camp.get_recruits().size(), CampManagerScript.REPORT_DAYS]
+	var batch: Array = _camp.scout_batch_range()
+	_scout_button.text = "SCOUT %s  —  %dG" % [region_name.to_upper(), _camp.scout_run_cost()]
+	if _camp.scout_level <= 0:
+		_scout_button.text = "HIRE A SCOUT FIRST"
+		_scout_button.disabled = true
+		_scout_level_label.text = "NO SCOUT NETWORK — HIRE Lv.1"
+		_scout_upgrade_button.text = "HIRE %dG" % _camp.scout_upgrade_cost()
+		_scout_upgrade_button.disabled = _camp.gold < _camp.scout_upgrade_cost()
+		_scout_status.text = "No scout network. Hire a scout to generate prospect reports."
+	else:
+		var cap := float(CampManagerScript.SCOUT_STAR_CAPS.get(_camp.scout_level, 2.5))
+		_scout_level_label.text = "SCOUT Lv. %d — %d–%d prospects / cap %.1f★" % [
+			_camp.scout_level, int(batch[0]), int(batch[1]), cap
+		]
+		_scout_button.disabled = false
+		if _camp.scout_level >= 5:
+			_scout_upgrade_button.text = "MAX"
+			_scout_upgrade_button.disabled = true
+		else:
+			_scout_upgrade_button.text = "UP %dG" % _camp.scout_upgrade_cost()
+			_scout_upgrade_button.disabled = _camp.gold < _camp.scout_upgrade_cost()
+		_scout_status.text = "%d report(s). Run cost %dG. Reports last %d days." % [
+			_camp.get_recruits().size(),
+			_camp.scout_run_cost(),
+			CampManagerScript.REPORT_DAYS + _camp.facility_level("scout_hall"),
+		]
 	var recruits: Array = _camp.get_recruits()
 	if recruits.is_empty():
 		_scout_list.add_child(_empty_state("No active reports.", "Choose a region and send scouts. Sign fighters before their reports expire."))
@@ -847,6 +1549,113 @@ func _empty_state(title: String, hint: String) -> Control:
 	return panel
 
 
+func _on_tactics_slot(slot: String) -> void:
+	if _tactics_selected.is_empty():
+		var occupant := str(_camp.tactical_grid.get(slot, ""))
+		if not occupant.is_empty():
+			_tactics_selected = occupant
+			_refresh_tactics()
+		return
+	var result: Dictionary = _camp.move_tactical_fighter(_tactics_selected, slot)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_tactics_role(role_id: String) -> void:
+	if _tactics_selected.is_empty():
+		return
+	var result: Dictionary = _camp.assign_tactical_role(_tactics_selected, role_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_posture_pressed(plan_id: String) -> void:
+	var result: Dictionary = _camp.set_tactical_posture(plan_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_upgrade_scout() -> void:
+	var result: Dictionary = _camp.upgrade_scout()
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_upgrade_facility_inline(facility_id: String) -> void:
+	var result: Dictionary = _camp.upgrade_facility(facility_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_buy_market(market_id: String) -> void:
+	var result: Dictionary = _camp.buy_market_gladiator(market_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_unlist(fighter_id: String) -> void:
+	var result: Dictionary = _camp.unlist_gladiator(fighter_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_accept_offer(offer_id: String) -> void:
+	var result: Dictionary = _camp.accept_transfer_offer(offer_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_refresh_all()
+
+
+func _on_reject_offer(offer_id: String) -> void:
+	_camp.reject_transfer_offer(offer_id)
+	_refresh_all()
+
+
+func _open_listing_popup(fighter) -> void:
+	if _listing_popup != null:
+		_listing_popup.queue_free()
+	_listing_popup = PopupPanel.new()
+	_listing_popup.transparent_bg = false
+	add_child(_listing_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 10)
+	var pad := UI.padding(16, 12)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 7)
+	box.add_child(UI.label("SET ASKING PRICE", 15, UI.GOLD))
+	box.add_child(UI.label("%s, %d  /  %s  /  %s" % [str(fighter.name), fighter.age, str(fighter.role), fighter.star_text()], 10, UI.TEXT))
+	var guide: int = _camp.market_value(fighter)
+	box.add_child(UI.label("Estimated market value: %dG. Fair or competitive prices attract rival offers; overpricing reduces interest." % guide, 9, UI.MUTED))
+	_listing_price = SpinBox.new()
+	_listing_price.min_value = 1
+	_listing_price.max_value = 5000
+	_listing_price.step = 5
+	_listing_price.value = guide
+	_listing_price.custom_minimum_size = Vector2(180, 32)
+	box.add_child(_listing_price)
+	var list_button := Button.new()
+	list_button.text = "LIST FOR SALE"
+	list_button.custom_minimum_size = Vector2(0, 34)
+	list_button.pressed.connect(_on_confirm_listing.bind(fighter))
+	UI.style_primary_button(list_button)
+	box.add_child(list_button)
+	var close := Button.new()
+	close.text = "CANCEL"
+	close.pressed.connect(_listing_popup.hide)
+	UI.style_secondary_button(close)
+	box.add_child(close)
+	pad.add_child(box)
+	panel.add_child(pad)
+	_listing_popup.add_child(panel)
+	_listing_popup.popup_centered(Vector2i(420, 300))
+
+
+func _on_confirm_listing(fighter) -> void:
+	var result: Dictionary = _camp.list_gladiator(fighter, int(_listing_price.value))
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	if bool(result.get("ok", false)) and _listing_popup != null:
+		_listing_popup.hide()
+	_refresh_all()
+
+
 func _on_select_gladiator(gladiator_id: String) -> void:
 	_selected_id = gladiator_id
 	_refresh_roster()
@@ -861,11 +1670,11 @@ func _on_region_pressed(region_id: String) -> void:
 
 
 func _on_scout_pressed() -> void:
-	var batch: Array = _camp.scout_region(_camp.selected_region(), 3)
+	var batch: Array = _camp.scout_region(_camp.selected_region())
 	if batch.is_empty():
-		_set_status("The scouts returned empty-handed.", "warning")
+		_set_status("The scouts returned empty-handed — check your treasury.", "warning")
 		return
-	_set_status("Scouts returned with %d prospects from %s." % [batch.size(), RegionsData.region_name(_camp.selected_region())], "success")
+	_set_status("Scouts returned with %d prospects from %s. Run cost %dG." % [batch.size(), RegionsData.region_name(_camp.selected_region()), _camp.scout_run_cost()], "success")
 
 
 func _on_sign(fighter) -> void:

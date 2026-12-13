@@ -54,7 +54,7 @@ func scout(count: int = DEFAULT_RECRUIT_COUNT) -> Array[Gladiator]:
 		return recruits
 
 	recruits.clear()
-	count = clampi(count, 1, 6)
+	count = clampi(count, 1, 7)
 	var names: Array = data.get("name_pool", []).duplicate()
 	_shuffle(names)
 

@@ -2,6 +2,7 @@ extends SceneTree
 
 const ScoutManagerScript := preload("res://scripts/scout_manager.gd")
 const CombatEngineScript := preload("res://scripts/combat_engine.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
 
 
 func _initialize() -> void:
@@ -14,6 +15,11 @@ func _run() -> void:
 	var player: Array = scout.scout(4).duplicate()
 	scout.select_region("germania")
 	var enemy: Array = scout.scout(4).duplicate()
+	var test_roles := ["Breaker", "Duelist", "Marksman", "Warden"]
+	var test_slots: Array[String] = TacticalData.default_slots()
+	for index in 4:
+		player[index].tactical_slot = test_slots[index]
+		player[index].tactical_role = test_roles[index]
 	var engine = CombatEngineScript.new(123)
 	var arena := ArenaConditions.get_condition("blood_slick")
 	var ok: bool = engine.setup(player, enemy, "Rhine Wolves", arena)
@@ -26,6 +32,24 @@ func _run() -> void:
 		quit(1)
 		return
 	engine.start()
+	var team_state: Array = engine.get_team_state("player")
+	var role_map_ok := true
+	var lane_map_ok := true
+	for entry in team_state:
+		if str(entry.get("tactical_role", "")) == "":
+			role_map_ok = false
+		if str(entry.get("lane", "")) == "":
+			lane_map_ok = false
+	if not role_map_ok or not lane_map_ok:
+		printerr("COMBAT CHECK: FAIL role/lane payload")
+		quit(1)
+		return
+	var live_role_ok := engine.set_player_role(str(player[0].id), "Interceptor")
+	var live_slot_ok := engine.set_player_slot(str(player[0].id), "backline_right")
+	if not live_role_ok or not live_slot_ok:
+		printerr("COMBAT CHECK: FAIL live formation controls")
+		quit(1)
+		return
 	var formation_logged := false
 	for event in engine.match_log:
 		if "disciplined formation" in str(event.get("text", "")).to_lower():

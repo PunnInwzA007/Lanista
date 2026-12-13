@@ -25,6 +25,36 @@ func _run() -> void:
 	_expect(camp.selected_region() == "rome", "camp starts on Rome")
 	_expect(ThemeDB.get_default_theme().get_font_size("font_size", "TooltipLabel") == 9, "tooltip font compact")
 
+	for section_label in ["SQUAD", "TACTICS", "TRAINING & MEDICAL", "SCOUTING & TRANSFERS", "SCHEDULE & CIRCUIT", "HANDBOOK & MEMORIAL"]:
+		var nav := _find_button(section_label)
+		_expect(nav != null, "sidebar section " + section_label)
+		if nav != null:
+			nav.pressed.emit()
+			await process_frame
+			await _capture("section_" + section_label.to_lower().replace(" ", "_").replace("&", "and"))
+	await _capture("camp_main")
+	var tactics_nav := _find_button("TACTICS")
+	if tactics_nav != null:
+		tactics_nav.pressed.emit()
+		await process_frame
+		var tactics_grid = camp_scene.get("_tactics_grid")
+		_expect(tactics_grid != null and tactics_grid.get_child_count() == 9, "3x3 tactics grid")
+		var tactics_selected = camp_scene.get("_tactics_selected")
+		if not str(tactics_selected).is_empty():
+			camp_scene._on_tactics_role("Warden")
+			await process_frame
+			_expect(camp.find_gladiator(str(tactics_selected)).combat_role() == "Warden", "role button updates fighter")
+	var scouting_nav := _find_button("SCOUTING & TRANSFERS")
+	_expect(scouting_nav != null, "sidebar scouting navigation")
+	if scouting_nav != null:
+		scouting_nav.pressed.emit()
+		await process_frame
+	var hire_scout := _find_button("HIRE 80G")
+	_expect(hire_scout != null, "paid scout hire control")
+	if hire_scout != null:
+		hire_scout.pressed.emit()
+		await process_frame
+		_expect(camp.scout_level == 1, "scout network hired")
 	var britain := _find_button("Britain")
 	_expect(britain != null, "Britain button")
 	if britain != null:
@@ -32,57 +62,68 @@ func _run() -> void:
 		await process_frame
 	_expect(camp.selected_region() == "britain", "region selection updates manager")
 	_expect(str(camp_scene.get("_region_label").text) == "Britain", "region label updates")
-	_expect(str(camp_scene.get("_scout_button").text) == "SCOUT BRITAIN", "scout button updates")
+	_expect(str(camp_scene.get("_scout_button").text).begins_with("SCOUT BRITAIN"), "scout button updates")
 
-	var scout := _find_button_prefix("SCOUT")
+	var scout := _find_button_prefix("SCOUT BRITAIN")
 	_expect(scout != null, "scout button exists")
 	if scout != null:
 		scout.pressed.emit()
 		await process_frame
-	_expect(camp.get_recruits().size() == 3, "scouts generate three reports")
-	_expect(_find_button("SKIP") != null, "calendar skip control")
+	_expect(camp.get_recruits().size() >= 2 and camp.get_recruits().size() <= 3, "level 1 scouts generate 2-3 reports")
+	var scout_level_label = camp_scene.get("_scout_level_label")
+	_expect(scout_level_label != null and "SCOUT Lv. 1" in scout_level_label.text, "scout level shown")
+	var scout_upgrade := _find_button_prefix("UP ")
+	_expect(scout_upgrade != null, "paid scout upgrade control")
+	if scout_upgrade != null:
+		scout_upgrade.pressed.emit()
+		await process_frame
+		_expect(camp.scout_level == 2, "scout level purchased in UI")
 	_expect(_tooltip_count() >= 5, "camp tooltips present")
-	var handbook_button := _find_button("HANDBOOK")
-	_expect(handbook_button != null, "handbook button exists")
-	if handbook_button != null:
-		handbook_button.pressed.emit()
+	var transfer_box = camp_scene.get("_transfer_box")
+	_expect(transfer_box != null and transfer_box.get_child_count() > 0, "transfer market panel")
+	var reserve_for_listing = null
+	for athlete in camp.get_roster():
+		if not camp.lineup.has(str(athlete.id)):
+			reserve_for_listing = athlete
+			break
+	if reserve_for_listing != null:
+		camp_scene._open_listing_popup(reserve_for_listing)
 		await process_frame
-		var handbook_popup = camp_scene.get("_handbook_popup")
-		_expect(handbook_popup != null and handbook_popup.visible, "handbook opens")
-		await _capture("handbook_popup")
-		if handbook_popup != null:
-			handbook_popup.hide()
+		var listing_popup = camp_scene.get("_listing_popup")
+		_expect(listing_popup != null and listing_popup.visible, "custom asking price popup")
+		await _capture("listing_popup")
+		if listing_popup != null:
+			listing_popup.hide()
 		await process_frame
-	var circuit_button := _find_button("CIRCUIT")
-	_expect(circuit_button != null, "circuit button exists")
-	if circuit_button != null:
-		circuit_button.pressed.emit()
+	var handbook_nav := _find_button("HANDBOOK & MEMORIAL")
+	_expect(handbook_nav != null, "sidebar handbook navigation")
+	if handbook_nav != null:
+		handbook_nav.pressed.emit()
 		await process_frame
-		var circuit_popup = camp_scene.get("_circuit_popup")
-		_expect(circuit_popup != null and circuit_popup.visible, "circuit standings open")
-		await _capture("circuit_popup")
-		if circuit_popup != null:
-			circuit_popup.hide()
+		var handbook_view = camp_scene.get("_section_views").get("handbook")
+		_expect(handbook_view != null and handbook_view.visible, "handbook workspace opens")
+	var training_nav := _find_button("TRAINING & MEDICAL")
+	_expect(training_nav != null, "sidebar training navigation")
+	if training_nav != null:
+		training_nav.pressed.emit()
 		await process_frame
-	var facilities_button := _find_button("FACILITIES")
-	_expect(facilities_button != null, "facilities button exists")
-	if facilities_button != null:
-		facilities_button.pressed.emit()
-		await process_frame
-		var facilities_popup = camp_scene.get("_facilities_popup")
-		_expect(facilities_popup != null and facilities_popup.visible, "facility upgrades open")
-		await _capture("facilities_popup")
-		var upgrade_button := _find_button_prefix("UPGRADE")
+		var facilities_box = camp_scene.get("_training_facilities")
+		_expect(facilities_box != null and facilities_box.get_child_count() > 0, "facility upgrades in training workspace")
+		var upgrade_button := _find_button_prefix("UP ")
 		_expect(upgrade_button != null, "facility upgrade control exists")
 		if upgrade_button != null:
 			upgrade_button.pressed.emit()
 			await process_frame
 			_expect(camp.facility_level("training_yard") == 1, "facility upgrade purchased in UI")
-			facilities_popup = camp_scene.get("_facilities_popup")
-		if facilities_popup != null:
-			facilities_popup.hide()
+	var schedule_nav := _find_button("SCHEDULE & CIRCUIT")
+	_expect(schedule_nav != null, "sidebar schedule navigation")
+	if schedule_nav != null:
+		schedule_nav.pressed.emit()
 		await process_frame
-	var calendar_button := _find_button("CALENDAR")
+	var circuit_box = camp_scene.get("_circuit_box")
+	_expect(circuit_box != null and circuit_box.get_child_count() > 0, "circuit standings in schedule workspace")
+	var calendar_button := _find_button_prefix("MONTH CALENDAR")
+	_expect(_find_button("SKIP") != null, "calendar skip control")
 	_expect(calendar_button != null, "calendar button exists")
 	if calendar_button != null:
 		calendar_button.pressed.emit()
@@ -122,6 +163,19 @@ func _run() -> void:
 	await _capture("match_start")
 	var engine = match_scene.get("_engine")
 	_expect(engine != null, "engine exists")
+	var live_tactics_button := _find_button("ADJUST FORMATION / ROLES")
+	_expect(live_tactics_button != null, "live formation control")
+	if live_tactics_button != null:
+		live_tactics_button.pressed.emit()
+		await process_frame
+		var live_popup = match_scene.get("_live_tactics_popup")
+		var live_grid = match_scene.get("_live_tactics_grid")
+		_expect(live_popup != null and live_popup.visible, "live formation popup")
+		_expect(live_grid != null and live_grid.get_child_count() == 9, "live 3x3 grid")
+		await _capture("live_tactics")
+		if live_popup != null:
+			live_popup.hide()
+		await process_frame
 	_expect(camp.pending_match.get("arena", {}).size() > 0, "pending bout has arena condition")
 	_expect(match_scene.get("_arena_label") != null and "ARENA" in match_scene.get("_arena_label").text, "arena condition shown")
 	_expect(match_scene.get("_favor_label") != null, "crowd favor display exists")

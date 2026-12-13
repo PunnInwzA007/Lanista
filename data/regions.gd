@@ -52,7 +52,7 @@ const SURNAMES := {
 	"siam": ["Srisuk", "Chaiya", "Rattanakorn", "Khamdee", "Sombat", "Prasert", "Saengthong", "Niran"],
 	"africa": ["Merotic", "Napatan", "Aksumite", "Riverborn", "Sunshield", "Kandake", "Dunewalker", "Meroe"],
 	"germania": ["Wolfsbane", "Ironhand", "Stormcrow", "Ashbeard", "Ravenson", "Frostborn", "Shieldbreaker", "Battleworn"],
-	"middle_east": ["al-Rashid", "al-Farid", "of Merv", "of Ctesiphon", "Khashayar", "Suren", "Bahram", "Zand"],
+	"middle_east": ["al-Rashid", "al-Farid", "of Merv", "of Ctesiphon", "Khashayar", "Suren", "Bahram", "Zand", "Faktim"],
 }
 
 const APPEARANCE := {
@@ -149,7 +149,7 @@ const REGIONS := {
 		"blurb": "Precise, quick-handed fighters from the golden south.",
 		"name_pool": [
 			"Nok", "Kham", "Saeng", "Prasit", "Chai", "Anan",
-			"Somchai", "Kiet", "Rong", "Suriya", "Decha", "Niran",
+			"Somchai", "Kiet", "Rong", "Suriya", "Decha", "Niran", "Panyawat",
 		],
 		"skin": ["tan", "golden_tan"],
 		"hair_color": ["black"],

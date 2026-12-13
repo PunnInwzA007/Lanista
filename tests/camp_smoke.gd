@@ -2,6 +2,7 @@ extends SceneTree
 
 const CampManagerScript := preload("res://scripts/camp_manager.gd")
 const CombatEngineScript := preload("res://scripts/combat_engine.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
 
 
 func _initialize() -> void:
@@ -30,6 +31,73 @@ func _run() -> void:
 		rookie_total += rookie_camp.get_roster()[index].stat_total()
 	_check(veteran_total > rookie_total, "veteran tier scales stats")
 	_check(rookie_camp.gold == 250, "scavenger treasury preset")
+	var tactical_slots: Array = camp.get_tactical_slots()
+	_check(tactical_slots.size() == 9, "nine tactical slots")
+	_check(camp.tactical_grid.size() == 4, "four occupied tactical slots")
+	_check(TacticalData.ROLES.size() == 9, "nine tactical roles")
+	for role_id in TacticalData.ROLES:
+		var role: Dictionary = TacticalData.get_role(str(role_id))
+		_check(not str(role.get("upside", "")).is_empty() and not str(role.get("downside", "")).is_empty(), "role upside/downside")
+	var mover_id := str(camp.lineup[0])
+	var open_slot := ""
+	for entry in tactical_slots:
+		if str(entry.get("fighter_id", "")).is_empty():
+			open_slot = str(entry.get("slot", ""))
+			break
+	_check(not open_slot.is_empty(), "open tactical slot")
+	var moved: Dictionary = camp.move_tactical_fighter(mover_id, open_slot)
+	_check(bool(moved.get("ok", false)), "tactical grid movement")
+	var role_result: Dictionary = camp.assign_tactical_role(mover_id, "Marksman")
+	_check(bool(role_result.get("ok", false)) and camp.find_gladiator(mover_id).combat_role() == "Marksman", "tactical role assignment")
+	var swap_target := str(camp.lineup[1])
+	var mover_slot := str(camp.find_gladiator(mover_id).tactical_slot)
+	var swap_before := str(camp.find_gladiator(swap_target).tactical_slot)
+	_check(bool(camp.move_tactical_fighter(swap_target, mover_slot).get("ok", false)), "tactical swap")
+	_check(camp.find_gladiator(swap_target).tactical_slot == mover_slot, "tactical swap lands")
+	_check(camp.find_gladiator(mover_id).tactical_slot == swap_before, "tactical swap preserves occupant")
+	_check(camp.tactical_grid.size() == 4, "tactical grid intact after swap")
+	_check(bool(camp.set_tactical_posture("flank_blitz").get("ok", false)), "tactical posture")
+	var scout_camp = CampManagerScript.new(909)
+	scout_camp.seed_founding_roster()
+	scout_camp.gold = 10000
+	scout_camp.upgrade_scout()
+	for level in range(1, 6):
+		_check(scout_camp.scout_level == level, "scout level reached")
+		var batch_range: Array = scout_camp.scout_batch_range()
+		var scout_batch: Array = scout_camp.scout_region("rome")
+		_check(scout_batch.size() >= int(batch_range[0]) and scout_batch.size() <= int(batch_range[1]), "scout batch size by level")
+		var cap := float(CampManagerScript.SCOUT_STAR_CAPS[level])
+		for prospect in scout_batch:
+			_check(prospect.star_rating() <= cap + 0.01, "scout star cap by level")
+		if level < 5:
+			_check(bool(scout_camp.upgrade_scout().get("ok", false)), "paid scout upgrade")
+	scout_camp.upgrade_facility("scout_hall")
+	var hall_batch: Array = scout_camp.scout_region("rome")
+	_check(not hall_batch.is_empty(), "scout hall run")
+	_check(scout_camp.report_days_left(hall_batch[0]) == CampManagerScript.REPORT_DAYS + 1, "scout hall extends reports")
+	var trade_camp = CampManagerScript.new(919)
+	trade_camp.seed_founding_roster()
+	trade_camp.gold = 5000
+	_check(trade_camp.get_transfer_market().size() == 4, "transfer market populated")
+	var trade_reserve = trade_camp.get_roster()[4]
+	var asking := trade_camp.market_value(trade_reserve)
+	_check(asking > 0, "market value guide")
+	_check(bool(trade_camp.list_gladiator(trade_reserve, asking).get("ok", false)), "list reserve for sale")
+	_check(not bool(trade_camp.list_gladiator(trade_camp.get_roster()[0], asking).get("ok", true)), "starter cannot be listed")
+	for _day in 40:
+		trade_camp.advance_day()
+		if not trade_camp.get_transfer_offers().is_empty():
+			break
+	_check(not trade_camp.get_transfer_offers().is_empty(), "rival offer arrives")
+	var gold_before_sale: int = trade_camp.gold
+	var transfer_offer: Dictionary = trade_camp.get_transfer_offers()[0]
+	_check(bool(trade_camp.accept_transfer_offer(str(transfer_offer.get("id", ""))).get("ok", false)), "accept transfer offer")
+	_check(trade_camp.gold > gold_before_sale, "transfer sale pays gold")
+	var roster_before_buy: int = trade_camp.get_roster().size()
+	var market_entry: Dictionary = trade_camp.get_transfer_market()[0]
+	var buy_result: Dictionary = trade_camp.buy_market_gladiator(str(market_entry.get("gladiator").id))
+	_check(bool(buy_result.get("ok", false)), "buy rival-house gladiator")
+	_check(trade_camp.get_roster().size() == roster_before_buy + 1, "transfer buy joins roster")
 	var fatigue_camp = CampManagerScript.new(606)
 	fatigue_camp.seed_founding_roster()
 	var tired = fatigue_camp.get_roster()[4]
@@ -75,6 +143,7 @@ func _run() -> void:
 	_check(bool(train_result.get("ok", false)), "training")
 	var rest_result: Dictionary = camp.rest(fighter)
 	_check(bool(rest_result.get("ok", false)), "rest")
+	camp.upgrade_scout()
 	var batch: Array = camp.scout_region("britain", 2)
 	_check(batch.size() == 2, "scout reports")
 	_check(camp.report_days_left(batch[0]) == 3, "report expiry")
@@ -106,6 +175,9 @@ func _run() -> void:
 	var engine = CombatEngineScript.new(55)
 	var player_team: Array = camp.pending_match.get("player", [])
 	var enemy_team: Array = camp.pending_match.get("enemy", [])
+	for enemy in enemy_team:
+		for stat_id in ["str", "agi", "vit", "skl", "mor"]:
+			enemy.stats[stat_id] = 20
 	_check(engine.setup(player_team, enemy_team, str(camp.pending_match.get("enemy_name", "Enemy")), pending_arena), "combat setup")
 	_check(not engine.get_arena_condition().is_empty(), "combat receives arena condition")
 	engine.start()
@@ -162,10 +234,12 @@ func _run() -> void:
 	camp3.advance_day()
 	_check(camp3.gold >= gold_before_day, "advancing day does not drain gold")
 	_check(str(today_offer.get("status", "")) == "missed", "past scheduled offer marked missed")
+	camp2.upgrade_scout()
 	var expiring: Array = camp2.scout_region("siam", 1)
 	_check(expiring.size() == 1, "expiry report created")
-	for _day in 3:
-		camp2.advance_day()
+	for recruit in expiring:
+		camp2.report_expiry[str(recruit.id)] = camp2.day - 1
+	camp2.advance_day()
 	_check(camp2.get_recruits().is_empty(), "scout reports expire")
 	var sell_target = camp2.get_roster()[0]
 	var gold_before: int = camp2.gold

@@ -13,6 +13,8 @@ const RegionsData := preload("res://data/regions.gd")
 const HousesData := preload("res://scripts/rival_houses.gd")
 const ArenaData := preload("res://scripts/arena_conditions.gd")
 const FacilitiesData := preload("res://scripts/facilities.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
+const TacticsData := preload("res://scripts/tactics.gd")
 
 const STARTING_GOLD := 500
 const STARTING_REPUTATION := 2
@@ -41,6 +43,10 @@ const TIER_PRESETS := {
 		"blurb": "Hardened arena survivors with high stars.",
 	},
 }
+const SCOUT_UPGRADE_COSTS := {1: 80, 2: 150, 3: 280, 4: 450, 5: 700}
+const SCOUT_BATCH_RANGE := {0: [0, 0], 1: [2, 3], 2: [3, 4], 3: [4, 5], 4: [5, 6], 5: [6, 7]}
+const SCOUT_STAR_CAPS := {0: 2.5, 1: 2.5, 2: 3.0, 3: 3.5, 4: 4.5, 5: 5.0}
+const SCOUT_RUN_COSTS := {0: 0, 1: 20, 2: 35, 3: 50, 4: 65, 5: 80}
 const TRAIN_COST := 25
 const REST_COST := 10
 const REPORT_DAYS := 3
@@ -95,6 +101,8 @@ var gold: int = STARTING_GOLD
 var reputation: int = STARTING_REPUTATION
 var day: int = 1
 var lineup: Array[String] = []
+var tactical_grid: Dictionary = {}
+var tactical_posture: String = "balanced"
 var report_expiry: Dictionary = {}
 var relationships: Dictionary = {}
 var memorial: Array[Dictionary] = []
@@ -106,6 +114,12 @@ var calendar: Array[Dictionary] = []
 var house_name: String = "Ludus Lanista"
 var starting_budget_id: String = "standard"
 var starting_tier: String = "rookies"
+var scout_level: int = 0
+var transfer_market: Array[Dictionary] = []
+var transfer_listings: Dictionary = {}
+var transfer_offers: Array[Dictionary] = []
+var _market_serial: int = 1
+var _offer_serial: int = 1
 var championships: int = 0
 var last_match_summary: Dictionary = {}
 var circuit: Dictionary = {"wins": 0, "losses": 0, "points": 0}
@@ -260,6 +274,7 @@ func seed_founding_roster(count: int = 8, tier_id: String = "") -> void:
 		for stat_id in GladiatorScript.STAT_KEYS:
 			fighter.stats[stat_id] = clampi(fighter.get_stat(stat_id) + stat_bonus, 20, 95)
 		fighter.add_history("Founding gladiator of %s." % house_name)
+		fighter.ensure_tactical_defaults()
 		scout.roster.append(fighter)
 		if index < 4:
 			lineup.append(str(fighter.id))
@@ -267,6 +282,8 @@ func seed_founding_roster(count: int = 8, tier_id: String = "") -> void:
 	scout.select_region("rome")
 	for fighter in scout.roster:
 		_assign_relationship(fighter)
+	_sync_tactical_grid()
+	_refresh_transfer_market()
 	_log("Eight founding gladiators answer %s's call." % house_name)
 	state_changed.emit()
 
@@ -315,13 +332,69 @@ func select_region(region_id: String) -> bool:
 	return scout.select_region(region_id)
 
 
-func scout_region(region_id: String, count: int = 3) -> Array:
+func scout_batch_range() -> Array:
+	return SCOUT_BATCH_RANGE.get(scout_level, SCOUT_BATCH_RANGE[1])
+
+
+func scout_run_cost() -> int:
+	var base := int(SCOUT_RUN_COSTS.get(scout_level, 20))
+	return maxi(1, int(round(base * (1.0 - facility_level("scout_hall") * 0.05))))
+
+
+func scout_upgrade_cost() -> int:
+	var next_level := scout_level + 1
+	return int(SCOUT_UPGRADE_COSTS.get(next_level, -1))
+
+
+func upgrade_scout() -> Dictionary:
+	if scout_level >= 5:
+		return {"ok": false, "message": "The scout network is already at level 5."}
+	var cost := scout_upgrade_cost()
+	if gold < cost:
+		return {"ok": false, "message": "Scout upgrade costs %d gold." % cost}
+	gold -= cost
+	scout_level += 1
+	_log("Scout network upgraded to level %d." % scout_level)
+	state_changed.emit()
+	return {"ok": true, "message": "Scout network is now level %d." % scout_level}
+
+
+func _cap_scout_stars(fighter, cap: float) -> void:
+	var attempts := 0
+	while fighter.star_rating() > cap and attempts < 80:
+		var keys: Array = GladiatorScript.STAT_KEYS.duplicate()
+		keys.shuffle()
+		var reduced := false
+		for stat_id in keys:
+			if fighter.get_stat(str(stat_id)) > 20:
+				fighter.stats[str(stat_id)] = fighter.get_stat(str(stat_id)) - 1
+				reduced = true
+				break
+		if not reduced:
+			break
+		attempts += 1
+	if fighter.star_rating() > cap:
+		fighter.traits.clear()
+
+
+func scout_region(region_id: String, count: int = 0) -> Array:
+	if scout_level <= 0:
+		return []
 	if not scout.select_region(region_id):
 		return []
+	var run_cost := scout_run_cost()
+	if gold < run_cost:
+		return []
+	gold -= run_cost
+	if count <= 0:
+		var range_values: Array = scout_batch_range()
+		count = _rng.randi_range(int(range_values[0]), int(range_values[1]))
 	var batch: Array = scout.scout(count)
+	var cap := float(SCOUT_STAR_CAPS.get(scout_level, 2.5))
 	for fighter in batch:
+		_cap_scout_stars(fighter, cap)
 		report_expiry[str(fighter.id)] = day + REPORT_DAYS + facility_level("scout_hall")
-	_log("Scouts returned from %s with %d prospects." % [RegionsData.region_name(region_id), batch.size()])
+	_log("Scouts returned from %s with %d prospects. Run cost: %d gold." % [RegionsData.region_name(region_id), batch.size(), run_cost])
 	state_changed.emit()
 	return batch
 
@@ -384,7 +457,9 @@ func sign_recruit(gladiator) -> Dictionary:
 	gladiator.add_history("Signed for %d gold on day %d." % [fee, day])
 	report_expiry.erase(str(gladiator.id))
 	if lineup.size() < 4 and gladiator.is_available():
+		gladiator.ensure_tactical_defaults()
 		lineup.append(str(gladiator.id))
+		_sync_tactical_grid()
 	_assign_relationship(gladiator)
 	_log("%s signs with the ludus for %d gold." % [str(gladiator.name), fee])
 	state_changed.emit()
@@ -472,6 +547,7 @@ func advance_day() -> Dictionary:
 	_expire_reports()
 	_mark_missed_events()
 	_ensure_calendar()
+	_process_transfer_market()
 	for fighter in scout.roster:
 		fighter.fatigue = maxi(0, fighter.fatigue - 6)
 		if fighter.injury_days > 0:
@@ -572,6 +648,9 @@ func release_gladiator(gladiator) -> Dictionary:
 	if gladiator == null or not scout.roster.has(gladiator):
 		return {"ok": false, "message": "That gladiator is not in the camp."}
 	lineup.erase(str(gladiator.id))
+	tactical_grid.erase(_slot_for_fighter(str(gladiator.id)))
+	transfer_listings.erase(str(gladiator.id))
+	transfer_offers = transfer_offers.filter(func(entry): return str(entry.get("fighter_id", "")) != str(gladiator.id))
 	scout.dismiss_gladiator(gladiator)
 	reputation = maxi(0, reputation - 1)
 	_log("%s is released from the ludus." % str(gladiator.name))
@@ -585,6 +664,9 @@ func sell_gladiator(gladiator) -> Dictionary:
 	var value := sell_value(gladiator)
 	gold += value
 	lineup.erase(str(gladiator.id))
+	tactical_grid.erase(_slot_for_fighter(str(gladiator.id)))
+	transfer_listings.erase(str(gladiator.id))
+	transfer_offers = transfer_offers.filter(func(entry): return str(entry.get("fighter_id", "")) != str(gladiator.id))
 	scout.dismiss_gladiator(gladiator)
 	reputation = maxi(0, reputation - 2)
 	_log("%s is sold for %d gold." % [str(gladiator.name), value])
@@ -598,13 +680,16 @@ func toggle_lineup(gladiator) -> Dictionary:
 	var fighter_id := str(gladiator.id)
 	if lineup.has(fighter_id):
 		lineup.erase(fighter_id)
+		tactical_grid.erase(_slot_for_fighter(fighter_id))
 		state_changed.emit()
 		return {"ok": true, "message": "%s leaves the lineup." % str(gladiator.name)}
 	if not gladiator.is_available():
 		return {"ok": false, "message": "That gladiator is injured or exhausted."}
 	if lineup.size() >= 4:
 		return {"ok": false, "message": "The lineup already has four fighters."}
+	gladiator.ensure_tactical_defaults()
 	lineup.append(fighter_id)
+	_sync_tactical_grid()
 	state_changed.emit()
 	return {"ok": true, "message": "%s joins the lineup." % str(gladiator.name)}
 
@@ -627,6 +712,277 @@ func lineup_gladiators() -> Array[Gladiator]:
 		if fighter != null and fighter.is_available():
 			result.append(fighter)
 	return result
+
+
+func _slot_for_fighter(fighter_id: String) -> String:
+	for slot in tactical_grid:
+		if str(tactical_grid[slot]) == fighter_id:
+			return str(slot)
+	return ""
+
+
+func _sync_tactical_grid() -> void:
+	tactical_grid.clear()
+	var defaults := TacticalData.default_slots()
+	for index in lineup.size():
+		var fighter = find_gladiator(str(lineup[index]))
+		if fighter == null:
+			continue
+		fighter.ensure_tactical_defaults()
+		var slot := str(fighter.tactical_slot)
+		if slot.is_empty() or tactical_grid.has(slot) or not slot in TacticalData.SLOTS:
+			slot = ""
+			for candidate in defaults:
+				if not tactical_grid.has(str(candidate)):
+					slot = str(candidate)
+					break
+			if slot.is_empty():
+				for candidate in TacticalData.SLOTS:
+					if not tactical_grid.has(str(candidate)):
+						slot = str(candidate)
+						break
+		if slot.is_empty():
+			continue
+		fighter.tactical_slot = slot
+		tactical_grid[slot] = str(fighter.id)
+
+
+func get_tactical_slots() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for slot in TacticalData.SLOTS:
+		var fighter_id := str(tactical_grid.get(slot, ""))
+		var fighter = find_gladiator(fighter_id)
+		result.append({
+			"slot": str(slot),
+			"row": TacticalData.slot_row(str(slot)),
+			"lane": TacticalData.slot_lane(str(slot)),
+			"fighter_id": fighter_id,
+			"fighter": fighter,
+			"name": str(fighter.name) if fighter != null else "",
+			"role": fighter.combat_role() if fighter != null else "",
+			"class_role": str(fighter.role) if fighter != null else "",
+			"fatigue": fighter.fatigue if fighter != null else 0,
+			"fatigue_state": fighter.fatigue_state() if fighter != null else "",
+		})
+	return result
+
+
+func move_tactical_fighter(fighter_id: String, target_slot: String) -> Dictionary:
+	if not target_slot in TacticalData.SLOTS:
+		return {"ok": false, "message": "That is not a valid battle slot."}
+	if not lineup.has(fighter_id):
+		return {"ok": false, "message": "That fighter is not in the starting four."}
+	var fighter = find_gladiator(fighter_id)
+	if fighter == null:
+		return {"ok": false, "message": "That fighter is not in the camp."}
+	var old_slot := _slot_for_fighter(fighter_id)
+	if old_slot == target_slot:
+		return {"ok": true, "message": "Already in that slot."}
+	var occupant_id := str(tactical_grid.get(target_slot, ""))
+	if not occupant_id.is_empty() and occupant_id != fighter_id:
+		var occupant = find_gladiator(occupant_id)
+		if occupant != null:
+			occupant.tactical_slot = old_slot
+			tactical_grid[old_slot] = occupant_id
+	elif not old_slot.is_empty():
+		tactical_grid.erase(old_slot)
+	fighter.tactical_slot = target_slot
+	tactical_grid[target_slot] = fighter_id
+	state_changed.emit()
+	return {"ok": true, "message": "%s moves to %s." % [str(fighter.name), TacticalData.slot_label(target_slot)]}
+
+
+func assign_tactical_role(fighter_id: String, role_id: String) -> Dictionary:
+	if not TacticalData.is_valid_role(role_id):
+		return {"ok": false, "message": "Unknown tactical role."}
+	var fighter = find_gladiator(fighter_id)
+	if fighter == null:
+		return {"ok": false, "message": "That fighter is not in the camp."}
+	fighter.tactical_role = role_id
+	state_changed.emit()
+	return {"ok": true, "message": "%s is now a %s." % [str(fighter.name), role_id]}
+
+
+func set_tactical_posture(plan_id: String) -> Dictionary:
+	if not TacticsData.is_valid(plan_id):
+		return {"ok": false, "message": "Unknown tactical posture."}
+	tactical_posture = plan_id
+	state_changed.emit()
+	return {"ok": true, "message": "Posture set to %s." % str(TacticsData.get_plan(plan_id).get("name", plan_id))}
+
+
+func market_value(gladiator) -> int:
+	if gladiator == null:
+		return 0
+	var base: float = 30.0 + gladiator.stat_total() * 1.35 + gladiator.star_rating() * 48.0
+	base -= maxi(0, int(gladiator.age) - 29) * 3.0
+	base += gladiator.scars.size() * 12.0
+	if gladiator.fatigue >= GladiatorScript.FATIGUE_EXHAUSTED_AT:
+		base *= 0.78
+	elif gladiator.fatigue >= GladiatorScript.FATIGUE_TIRED_AT:
+		base *= 0.9
+	if not gladiator.alive:
+		base = 0.0
+	return maxi(1, int(round(base)))
+
+
+func list_gladiator(gladiator, asking_price: int) -> Dictionary:
+	if gladiator == null or not scout.roster.has(gladiator):
+		return {"ok": false, "message": "That gladiator is not in the ludus."}
+	var fighter_id := str(gladiator.id)
+	if lineup.has(fighter_id):
+		return {"ok": false, "message": "Remove the fighter from the starting four before listing them."}
+	if asking_price <= 0:
+		return {"ok": false, "message": "Set a positive asking price."}
+	transfer_listings[fighter_id] = {
+		"price": asking_price,
+		"day": day,
+		"market_value": market_value(gladiator),
+	}
+	_log("%s listed for %d gold." % [str(gladiator.name), asking_price])
+	state_changed.emit()
+	return {"ok": true, "message": "%s listed for %dG." % [str(gladiator.name), asking_price]}
+
+
+func unlist_gladiator(gladiator_id: String) -> Dictionary:
+	if not transfer_listings.has(gladiator_id):
+		return {"ok": false, "message": "That fighter is not listed."}
+	transfer_listings.erase(gladiator_id)
+	state_changed.emit()
+	return {"ok": true, "message": "Listing withdrawn."}
+
+
+func get_transfer_market() -> Array[Dictionary]:
+	return transfer_market
+
+
+func get_transfer_listings() -> Dictionary:
+	return transfer_listings
+
+
+func get_transfer_offers() -> Array[Dictionary]:
+	return transfer_offers
+
+
+func _refresh_transfer_market() -> void:
+	transfer_market.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _rng.randi()
+	var market_scout := ScoutManagerScript.new(int(rng.randi()))
+	var regions := ["rome", "britain", "siam", "africa", "germania", "middle_east"]
+	for index in 4:
+		market_scout.select_region(str(regions[index % regions.size()]))
+		var batch: Array = market_scout.scout(1)
+		if batch.is_empty():
+			continue
+		var fighter = batch[0]
+		fighter.id = "tm%03d" % _market_serial
+		_market_serial += 1
+		fighter.ensure_tactical_defaults()
+		var house := HousesData.get_house_by_index(_market_serial + index)
+		var price := market_value(fighter)
+		transfer_market.append({
+			"gladiator": fighter,
+			"price": price,
+			"house_id": str(house.get("id", "")),
+			"house_name": str(house.get("name", "Rival House")),
+			"house_color": str(house.get("color", "#d3b16b")),
+		})
+	market_scout.clear_recruits()
+
+
+func _process_transfer_market() -> void:
+	for fighter_id in transfer_listings.keys():
+		var fighter = find_gladiator(str(fighter_id))
+		if fighter == null:
+			transfer_listings.erase(fighter_id)
+			continue
+		if lineup.has(str(fighter_id)):
+			continue
+		var listing: Dictionary = transfer_listings[fighter_id]
+		var price := int(listing.get("price", 1))
+		var value := maxi(1, int(listing.get("market_value", market_value(fighter))))
+		var ratio := float(price) / float(value)
+		if ratio > 1.35:
+			continue
+		var interest := clampf(1.3 - ratio, 0.08, 0.9) * 0.5
+		if _rng.randf() > interest:
+			continue
+		var already := false
+		for offer in transfer_offers:
+			if str(offer.get("fighter_id", "")) == str(fighter_id):
+				already = true
+				break
+		if already:
+			continue
+		var house := HousesData.get_house_by_index(_rng.randi_range(0, HousesData.HOUSES.size() - 1))
+		transfer_offers.append({
+			"id": "offer_%03d" % _offer_serial,
+			"fighter_id": str(fighter_id),
+			"fighter_name": str(fighter.name),
+			"price": price,
+			"house_id": str(house.get("id", "")),
+			"house_name": str(house.get("name", "Rival House")),
+			"day": day,
+		})
+		_offer_serial += 1
+		_log("%s offers %d gold for %s." % [str(house.get("name", "A rival")), price, str(fighter.name)])
+	if transfer_market.size() < 4 and _rng.randf() < 0.2:
+		_refresh_transfer_market()
+
+
+func accept_transfer_offer(offer_id: String) -> Dictionary:
+	for index in transfer_offers.size():
+		var offer: Dictionary = transfer_offers[index]
+		if str(offer.get("id", "")) != offer_id:
+			continue
+		var fighter = find_gladiator(str(offer.get("fighter_id", "")))
+		if fighter == null:
+			transfer_offers.remove_at(index)
+			return {"ok": false, "message": "That fighter is no longer in the ludus."}
+		var price := int(offer.get("price", 0))
+		gold += price
+		lineup.erase(str(fighter.id))
+		tactical_grid.erase(_slot_for_fighter(str(fighter.id)))
+		scout.dismiss_gladiator(fighter)
+		transfer_listings.erase(str(fighter.id))
+		transfer_offers.remove_at(index)
+		_log("%s sold to %s for %d gold." % [str(fighter.name), str(offer.get("house_name", "a rival")), price])
+		state_changed.emit()
+		return {"ok": true, "message": "%s sold for %dG." % [str(fighter.name), price]}
+	return {"ok": false, "message": "That offer is no longer available."}
+
+
+func reject_transfer_offer(offer_id: String) -> void:
+	for index in transfer_offers.size():
+		if str(transfer_offers[index].get("id", "")) == offer_id:
+			transfer_offers.remove_at(index)
+			state_changed.emit()
+			return
+
+
+func buy_market_gladiator(market_id: String) -> Dictionary:
+	for index in transfer_market.size():
+		var entry: Dictionary = transfer_market[index]
+		var fighter = entry.get("gladiator")
+		if fighter == null or str(fighter.id) != market_id:
+			continue
+		var price := int(entry.get("price", 0))
+		if gold < price:
+			return {"ok": false, "message": "That transfer costs %d gold." % price}
+		gold -= price
+		transfer_market.remove_at(index)
+		fighter.ensure_tactical_defaults()
+		fighter.add_history("Signed from %s." % str(entry.get("house_name", "a rival house")))
+		scout.roster.append(fighter)
+		_assign_relationship(fighter)
+		if lineup.size() < 4 and fighter.is_available():
+			lineup.append(str(fighter.id))
+			_sync_tactical_grid()
+		_log("%s joins from %s for %d gold." % [str(fighter.name), str(entry.get("house_name", "a rival")), price])
+		state_changed.emit()
+		return {"ok": true, "message": "%s joins the ludus." % str(fighter.name)}
+	return {"ok": false, "message": "That market fighter is no longer available."}
 
 
 func validate_lineup() -> Dictionary:
@@ -986,11 +1342,17 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 			dead_fighters.append(fighter)
 			_record_fallen(fighter, "Killed in the arena")
 			lineup.erase(str(fighter.id))
+			tactical_grid.erase(_slot_for_fighter(str(fighter.id)))
 			scout.dismiss_gladiator(fighter)
 			continue
 		var hp_ratio := float(entry.get("hp", 0)) / maxf(float(entry.get("max_hp", 1)), 1.0)
 		var fatigue_threshold_bonus := 0.15 if fighter.fatigue >= GladiatorScript.FATIGUE_EXHAUSTED_AT else 0.0
-		if hp_ratio < 0.35 + fatigue_threshold_bonus and _rng.randf() < minf(0.9, 0.4 * fighter.fatigue_injury_multiplier()):
+		var role_injury_mult := 1.0
+		if fighter.combat_role() == "Interceptor":
+			role_injury_mult = 1.25
+		elif fighter.combat_role() == "Aegis":
+			role_injury_mult = 1.2
+		if hp_ratio < 0.35 + fatigue_threshold_bonus and _rng.randf() < minf(0.9, 0.4 * fighter.fatigue_injury_multiplier() * role_injury_mult):
 			var injury_roll := _roll_injury()
 			var injury_name := str(injury_roll.get("name", "Injury"))
 			var injury_days := int(injury_roll.get("days", 2))
