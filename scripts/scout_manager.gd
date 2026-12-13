@@ -61,7 +61,10 @@ func scout(count: int = DEFAULT_RECRUIT_COUNT) -> Array[Gladiator]:
 	for _index in count:
 		var gladiator := GladiatorScript.new()
 		gladiator.id = _make_id()
-		gladiator.name = str(names.pop_back()) if not names.is_empty() else "Recruit %s" % gladiator.id
+		var given_name := str(names.pop_back()) if not names.is_empty() else "Recruit"
+		var surnames: Array = RegionsData.get_surnames(selected_region)
+		var family_name := _pick(surnames) if not surnames.is_empty() else "Unnamed"
+		gladiator.apply_full_name(given_name, family_name)
 		gladiator.region = selected_region
 		var personal: Dictionary = RegionsData.get_personal(selected_region)
 		var ages: Array = personal.get("ages", [18, 34])

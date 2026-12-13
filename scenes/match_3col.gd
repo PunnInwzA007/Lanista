@@ -20,13 +20,13 @@ var _flash: ColorRect
 var _flash_tween: Tween
 var _surrender_button: Button
 var _return_button: Button
-var _pace_button: Button
+var _speed_buttons: Dictionary = {}
 var _intensity_label: Label
 var _intensity_bar: ProgressBar
 var _stage_label: Label
 var _status_label: Label
 var _round_label: Label
-var _clock_label: Label
+var _round_gauge: ProgressBar
 var _tactic_buttons: Dictionary = {}
 var _tactic_status: Label
 var _player_cards: Dictionary = {}
@@ -260,13 +260,46 @@ func _build_center_column() -> Control:
 	_round_label = UI.label("ROUND 0 / %d" % CombatEngineScript.MAX_ROUNDS, 10, UI.MUTED)
 	_round_label.tooltip_text = "Matches are capped at up to %d rounds. A side falling ends the bout early." % CombatEngineScript.MAX_ROUNDS
 	clock_row.add_child(_round_label)
-	var clock_spacer := Control.new()
-	clock_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	clock_row.add_child(clock_spacer)
-	_clock_label = UI.label("30s", 18, UI.WARNING)
-	_clock_label.tooltip_text = "Each round is presented over about 30 seconds at 1x. Use PACE to speed up testing."
-	clock_row.add_child(_clock_label)
+	var gauge_label := UI.label("ROUND DRAIN", 9, UI.DIM)
+	gauge_label.tooltip_text = "The bar drains as the round clock runs down. At x0 it freezes."
+	clock_row.add_child(gauge_label)
+	_round_gauge = ProgressBar.new()
+	_round_gauge.max_value = CombatEngineScript.ROUND_SECONDS
+	_round_gauge.value = CombatEngineScript.ROUND_SECONDS
+	_round_gauge.show_percentage = false
+	_round_gauge.custom_minimum_size = Vector2(0, 12)
+	_round_gauge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_round_gauge.tooltip_text = "Round progress gauge. It drains over the round; x0 freezes it."
+	_round_gauge.add_theme_stylebox_override("background", UI.panel_style(Color("#2a211b"), Color(0, 0, 0, 0), 5, 0))
+	_round_gauge.add_theme_stylebox_override("fill", UI.panel_style(Color("#d6b36b"), Color(0, 0, 0, 0), 5, 0))
+	clock_row.add_child(_round_gauge)
 	body.add_child(clock_row)
+
+	var speed_row := HBoxContainer.new()
+	speed_row.add_theme_constant_override("separation", 4)
+	var speed_label := UI.label("SPEED", 9, UI.MUTED)
+	speed_label.tooltip_text = Tips.pace()
+	speed_row.add_child(speed_label)
+	var speed_group := ButtonGroup.new()
+	speed_group.allow_unpress = false
+	for speed_value in [0, 1, 2, 5, 10]:
+		var speed_button := Button.new()
+		speed_button.text = "x%d" % speed_value
+		speed_button.tooltip_text = "x0 freezes the match. x1 is normal speed; higher values accelerate the round simulation and cinematic pacing."
+		speed_button.toggle_mode = true
+		speed_button.button_group = speed_group
+		speed_button.custom_minimum_size = Vector2(44, 24)
+		speed_button.focus_mode = Control.FOCUS_ALL
+		speed_button.set_pressed_no_signal(speed_value == 1)
+		speed_button.pressed.connect(_on_speed_pressed.bind(speed_value))
+		UI.style_region_button(speed_button)
+		speed_button.add_theme_font_size_override("font_size", 9)
+		speed_row.add_child(speed_button)
+		_speed_buttons[speed_value] = speed_button
+	var speed_spacer := Control.new()
+	speed_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speed_row.add_child(speed_spacer)
+	body.add_child(speed_row)
 
 	var tactics_panel := UI.panel(UI.CARD_INNER, UI.BORDER, 7)
 	var tactics_pad := UI.padding(8, 5)
@@ -349,15 +382,6 @@ func _build_center_column() -> Control:
 	_surrender_button.add_theme_color_override("font_hover_color", UI.BG)
 	actions.add_child(_surrender_button)
 
-	_pace_button = Button.new()
-	_pace_button.text = "PACE 1x"
-	_pace_button.custom_minimum_size = Vector2(100, 40)
-	_pace_button.tooltip_text = Tips.pace()
-	_pace_button.focus_mode = Control.FOCUS_ALL
-	_pace_button.pressed.connect(_on_pace_pressed)
-	UI.style_secondary_button(_pace_button)
-	actions.add_child(_pace_button)
-
 	_return_button = Button.new()
 	_return_button.text = "RETURN TO CAMP"
 	_return_button.custom_minimum_size = Vector2(172, 40)
@@ -432,23 +456,26 @@ func _append_quiet_beat() -> void:
 
 
 func _update_round_clock() -> void:
-	if _round_label == null:
+	if _round_label == null or _round_gauge == null:
 		return
 	var shown_round := maxi(1, _engine.round_number)
 	_round_label.text = "ROUND %d / %d" % [shown_round, CombatEngineScript.MAX_ROUNDS]
 	if _round_active:
-		var remaining := maxf(0.0, CombatEngineScript.ROUND_SECONDS - _round_elapsed)
-		_clock_label.text = "%ds" % int(ceil(remaining))
+		_round_gauge.value = maxf(0.0, CombatEngineScript.ROUND_SECONDS - _round_elapsed)
 	elif _engine.is_finished:
-		_clock_label.text = "FINAL"
+		_round_gauge.value = 0.0
 	else:
-		_clock_label.text = "NEXT"
+		_round_gauge.value = CombatEngineScript.ROUND_SECONDS
 
 
-func _on_pace_pressed() -> void:
-	_pace = 2.0 if _pace < 1.5 else 1.0
-	_pace_button.text = "PACE %dx" % int(_pace)
-	_status_label.text = "Presentation pace set to %dx." % int(_pace)
+func _on_speed_pressed(speed_value: int) -> void:
+	_pace = float(speed_value)
+	for button_speed in _speed_buttons:
+		_speed_buttons[button_speed].set_pressed_no_signal(int(button_speed) == speed_value)
+	if speed_value == 0:
+		_status_label.text = "Match paused. Select x1 or higher to resume."
+	else:
+		_status_label.text = "Simulation speed set to x%d." % speed_value
 
 
 func _on_tactic_pressed(plan_id: String) -> void:
@@ -456,6 +483,8 @@ func _on_tactic_pressed(plan_id: String) -> void:
 		return
 	if not _engine.set_player_tactic(plan_id):
 		return
+	for tactic_id in _tactic_buttons:
+		_tactic_buttons[tactic_id].set_pressed_no_signal(str(tactic_id) == plan_id)
 	var plan: Dictionary = Tactics.get_plan(plan_id)
 	_tactic_status.text = "PLAN: %s — %s %s" % [
 		str(plan.get("name", "")).to_upper(),
@@ -543,8 +572,9 @@ func _show_highlight(event: Dictionary) -> void:
 		_banner_tween.kill()
 	_banner.modulate.a = 1.0
 	_banner_tween = create_tween()
-	_banner_tween.tween_interval(1.8 / _pace)
-	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5 / _pace)
+	var safe_pace := maxf(_pace, 0.25)
+	_banner_tween.tween_interval(1.8 / safe_pace)
+	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5 / safe_pace)
 
 
 func _refresh_cards() -> void:
@@ -603,7 +633,8 @@ func _finish_match() -> void:
 	_round_active = false
 	_event_queue.clear()
 	_surrender_button.disabled = true
-	_pace_button.disabled = true
+	for speed_id in _speed_buttons:
+		_speed_buttons[speed_id].disabled = true
 	for tactic_id in _tactic_buttons:
 		_tactic_buttons[tactic_id].disabled = true
 	_return_button.visible = true

@@ -9,6 +9,8 @@ const STAT_KEYS := ["str", "agi", "vit", "skl", "mor"]
 
 @export var id: String = ""
 @export var name: String = ""
+@export var first_name: String = ""
+@export var last_name: String = ""
 @export var region: String = ""
 @export var age: int = 0
 @export var personal_info: Dictionary = {}
@@ -28,6 +30,17 @@ const STAT_KEYS := ["str", "agi", "vit", "skl", "mor"]
 @export var wins: int = 0
 @export var losses: int = 0
 @export var kills: int = 0
+
+var full_name: String:
+	get:
+		var combined := "%s %s" % [first_name, last_name]
+		return combined.strip_edges()
+
+
+func apply_full_name(given_name: String, family_name: String) -> void:
+	first_name = given_name
+	last_name = family_name
+	name = full_name
 
 
 func is_available() -> bool:

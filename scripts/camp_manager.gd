@@ -402,7 +402,10 @@ func accept_calendar_event(event_id: String) -> Dictionary:
 	if bool(result.get("ok", false)):
 		event["status"] = "entered"
 		tournament["event_id"] = event_id
-		_log("Accepted the day %d %s." % [day, str(event.get("tier_name", "event"))])
+		if not pending_match.is_empty():
+			pending_match["enemy_name"] = str(event.get("opponent_name", pending_match.get("enemy_name", "")))
+			pending_match["stars"] = int(event.get("stars", 1))
+		_log("Accepted the day %d %s against %s." % [day, str(event.get("tier_name", "event")), str(event.get("opponent_name", "the challengers"))])
 		state_changed.emit()
 	return result
 
@@ -434,6 +437,8 @@ func _ensure_calendar() -> void:
 		var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
 		var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
 		var tier: Dictionary = TOURNAMENTS[tier_index]
+		var stars := _opponent_stars(tier_index, 1, target_day)
+		var opponent_index := (target_day * 2 + tier_index) % ENEMY_NAMES.size()
 		calendar.append({
 			"id": "evt_%03d" % _calendar_serial,
 			"day": target_day,
@@ -441,9 +446,17 @@ func _ensure_calendar() -> void:
 			"tier_name": str(tier.get("name", "")),
 			"entry": int(tier.get("entry", 0)),
 			"purse": int(tier.get("purse", 0)),
+			"opponent_name": str(ENEMY_NAMES[opponent_index]),
+			"stars": stars,
 			"status": "scheduled",
 		})
 		_calendar_serial += 1
+
+
+func _opponent_stars(tier_index: int, round_number: int, seed_day: int = 1) -> int:
+	var base_stars := [1, 2, 4]
+	var base: int = int(base_stars[clampi(tier_index, 0, base_stars.size() - 1)])
+	return clampi(base + round_number - 1 + ((seed_day + tier_index) % 2), 1, 5)
 
 
 func _mark_missed_events() -> void:
@@ -517,6 +530,7 @@ func _prepare_pending_match() -> bool:
 	var round_number := int(tournament.get("round", 1))
 	var strength := float(tier.get("strength", 1.0)) + (round_number - 1) * 0.05
 	var enemies := _generate_enemies(strength)
+	var stars := _opponent_stars(tier_index, round_number, day)
 	pending_match = {
 		"tier_index": tier_index,
 		"tier_name": str(tier.get("name", "")),
@@ -524,6 +538,7 @@ func _prepare_pending_match() -> bool:
 		"rounds": CHAMPION_ROUNDS,
 		"purse": int(tier.get("purse", 0)),
 		"enemy_name": str(ENEMY_NAMES[_rng.randi_range(0, ENEMY_NAMES.size() - 1)]),
+		"stars": stars,
 		"player": deployed.duplicate(),
 		"enemy": enemies,
 	}

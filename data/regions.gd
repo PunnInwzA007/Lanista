@@ -46,6 +46,15 @@ const HAIR_STYLES := {
 	"unkempt": {"label": "Unkempt"},
 }
 
+const SURNAMES := {
+	"rome": ["Aurelius", "Valerius", "Corvus", "Nerva", "Flaccus", "Sabinus", "Rufus", "Maximus"],
+	"britain": ["Mistrunner", "Oakenshield", "Ravenmark", "Hillborn", "Fenwalker", "Dumnorix", "Cunovax", "Ashford"],
+	"siam": ["Srisuk", "Chaiya", "Rattanakorn", "Khamdee", "Sombat", "Prasert", "Saengthong", "Niran"],
+	"africa": ["Merotic", "Napatan", "Aksumite", "Riverborn", "Sunshield", "Kandake", "Dunewalker", "Meroe"],
+	"germania": ["Wolfsbane", "Ironhand", "Stormcrow", "Ashbeard", "Ravenson", "Frostborn", "Shieldbreaker", "Battleworn"],
+	"middle_east": ["al-Rashid", "al-Farid", "of Merv", "of Ctesiphon", "Khashayar", "Suren", "Bahram", "Zand"],
+}
+
 const APPEARANCE := {
 	"skin": SKIN_TONES,
 	"hair_color": HAIR_COLORS,
@@ -202,6 +211,11 @@ static func region_name(region_id: String) -> String:
 
 static func get_personal(region_id: String) -> Dictionary:
 	var data: Dictionary = PERSONAL_INFO.get(region_id, {})
+	return data
+
+
+static func get_surnames(region_id: String) -> Array:
+	var data: Array = SURNAMES.get(region_id, [])
 	return data
 
 

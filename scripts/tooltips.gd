@@ -51,7 +51,7 @@ static func surrender() -> String:
 
 
 static func pace() -> String:
-	return "PACE — 1x presents each round over about 30 seconds. 2x halves the wait. Click anytime; the match clock and cinematic beats speed up together."
+	return "SPEED — x0 freezes the live match and round gauge until another speed is selected. x1 is normal, x2/x5/x10 accelerate the round simulation and cinematic beats. The active speed button stays highlighted."
 
 
 static func calendar() -> String:

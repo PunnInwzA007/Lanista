@@ -72,18 +72,45 @@ func _run() -> void:
 		iron_guard.pressed.emit()
 		await process_frame
 		_expect(str(engine.player_tactic) == "iron_guard", "mid-match tactic switch")
-	var pace_button := _find_button_prefix("PACE")
-	_expect(pace_button != null, "pace toggle exists")
-	if pace_button != null:
-		pace_button.pressed.emit()
+		_expect(iron_guard.button_pressed, "active tactic highlighted")
+	var speed0 := _find_button("x0")
+	var speed1 := _find_button("x1")
+	var speed2 := _find_button("x2")
+	var speed5 := _find_button("x5")
+	var speed10 := _find_button("x10")
+	_expect(speed0 != null and speed1 != null and speed2 != null and speed5 != null and speed10 != null, "all speed buttons exist")
+	var gauge = match_scene.get("_round_gauge")
+	_expect(gauge != null, "round gauge exists")
+	if speed10 != null:
+		speed10.pressed.emit()
 		await process_frame
-		_expect(pace_button.text == "PACE 2x", "pace toggle switches to 2x")
+		_expect(is_equal_approx(match_scene._pace, 10.0), "x10 changes simulation rate")
+		_expect(speed10.button_pressed, "x10 highlighted")
+		var gauge_before: float = float(gauge.value)
+		for _frame in 12:
+			await process_frame
+		_expect(float(gauge.value) < gauge_before, "round gauge drains")
+	if speed0 != null:
+		speed0.pressed.emit()
+		await process_frame
+		_expect(is_equal_approx(match_scene._pace, 0.0), "x0 pauses")
+		_expect(speed0.button_pressed, "x0 highlighted")
+		var elapsed_at_pause: float = match_scene._round_elapsed
+		var gauge_at_pause: float = float(gauge.value)
+		for _frame in 10:
+			await process_frame
+		_expect(is_equal_approx(match_scene._round_elapsed, elapsed_at_pause), "x0 freezes round progress")
+		_expect(is_equal_approx(float(gauge.value), gauge_at_pause), "x0 freezes gauge")
+	if speed1 != null:
+		speed1.pressed.emit()
+		await process_frame
+		_expect(is_equal_approx(match_scene._pace, 1.0), "x1 resumes")
 	if engine != null:
-		match_scene._pace = 4.0
-		for _frame in 70:
+		if speed10 != null:
+			speed10.pressed.emit()
+		for _frame in 24:
 			await process_frame
 		await _capture("match_mid")
-		match_scene._pace = 120.0
 		match_scene._fast_forward_match()
 		for _settle in 4:
 			await process_frame

@@ -564,7 +564,10 @@ func _refresh_tournament() -> void:
 		], 11, UI.GOLD))
 		var pending: Dictionary = _camp.pending_match
 		if not pending.is_empty():
-			_tournament_box.add_child(UI.label("Next: " + str(pending.get("enemy_name", "Challengers")), 10, UI.WARNING))
+			_tournament_box.add_child(UI.label("Next: %s  %s" % [
+				str(pending.get("enemy_name", "Challengers")),
+				_star_text(int(pending.get("stars", 1))),
+			], 10, UI.WARNING))
 			var fight := Button.new()
 			fight.text = "FIGHT ROUND %d" % round_number
 			fight.custom_minimum_size = Vector2(0, 32)
@@ -591,10 +594,14 @@ func _refresh_tournament() -> void:
 	for event in upcoming:
 		var tier: Dictionary = _camp.tier_status(int(event.get("tier_index", 0)))
 		var status := str(event.get("status", "scheduled"))
+		var stars := int(event.get("stars", 1))
+		var star_text := _star_text(stars)
 		var row := UI.panel(UI.CARD_INNER, Color("#302820"), 6, 1)
-		row.tooltip_text = "%s\n%s\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
+		row.tooltip_text = "%s vs %s\n%s\nStars: %d/5\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
 			str(event.get("tier_name", "")),
+			str(event.get("opponent_name", "Challengers")),
 			str(tier.get("blurb", "")),
+			stars,
 			int(event.get("entry", 0)),
 			int(event.get("purse", 0)),
 			int(tier.get("min_rep", 0)),
@@ -607,7 +614,7 @@ func _refresh_tournament() -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 0)
 		var day_text := "TODAY" if int(event.get("day", 0)) == _camp.day else "DAY %d" % int(event.get("day", 0))
-		info.add_child(UI.label("%s  /  %s" % [day_text, str(event.get("tier_name", ""))], 10, UI.TEXT if status == "scheduled" else UI.DIM))
+		info.add_child(UI.label("%s  /  %s  %s" % [day_text, str(event.get("tier_name", "")), star_text], 10, UI.TEXT if status == "scheduled" else UI.DIM))
 		info.add_child(UI.label("%s  /  %dG entry  /  %dG purse" % [status.to_upper(), int(event.get("entry", 0)), int(event.get("purse", 0))], 8, UI.MUTED))
 		hbox.add_child(info)
 		if status == "scheduled":
@@ -883,6 +890,11 @@ func _set_status(message: String, tone: String = "normal") -> void:
 			_status_label.add_theme_color_override("font_color", UI.WARNING)
 		_:
 			_status_label.add_theme_color_override("font_color", UI.MUTED)
+
+
+func _star_text(stars: int) -> String:
+	var filled := clampi(stars, 0, 5)
+	return "★".repeat(filled) + "☆".repeat(5 - filled)
 
 
 func _build_fatal(message: String) -> void:
