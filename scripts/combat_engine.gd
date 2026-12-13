@@ -136,7 +136,13 @@ func advance_round() -> Array[Dictionary]:
 				var bleed_damage := mini(combatant.bleed, combatant.hp)
 				combatant.hp -= bleed_damage
 				combatant.bleed = maxi(0, combatant.bleed - 2)
-				_push_event(events, "%s bleeds for %d." % [_name_of(combatant), bleed_damage], "enemy")
+				_push_event(events, "%s bleeds for %d." % [_name_of(combatant), bleed_damage], "enemy", false, "", {
+					"target_side": combatant.side,
+					"target_id": str(combatant.gladiator.id),
+					"target_hp": maxi(combatant.hp, 0),
+					"target_max_hp": combatant.max_hp,
+					"target_alive": combatant.is_active(),
+				})
 				if combatant.hp <= 0:
 					combatant.alive = false
 					_push_event(events, "%s collapses from blood loss." % _name_of(combatant), "death", true, "BLEED OUT")
@@ -221,6 +227,7 @@ func get_team_state(side: String) -> Array[Dictionary]:
 			"stats": combatant.gladiator.stats.duplicate(),
 			"traits": combatant.gladiator.traits.duplicate(),
 			"age": combatant.gladiator.age,
+			"stars": combatant.gladiator.star_rating(),
 			"personal_info": combatant.gladiator.personal_info.duplicate(),
 		})
 	return state
@@ -311,7 +318,15 @@ func _take_action(actor, events: Array[Dictionary]) -> void:
 		"crit" if crit else "hit",
 		is_highlight,
 		event_title,
-		{"amount": amount, "target_side": target.side, "crit": crit}
+		{
+			"amount": amount,
+			"target_side": str(applied.get("target_side", target.side)),
+			"target_id": str(applied.get("target_id", target.gladiator.id)),
+			"target_hp": int(applied.get("target_hp", target.hp)),
+			"target_max_hp": int(applied.get("target_max_hp", target.max_hp)),
+			"target_alive": bool(applied.get("target_alive", target.is_active())),
+			"crit": crit,
+		}
 	)
 	if peak:
 		intensity = clampf(intensity + 5.0, 0.0, 100.0)
@@ -347,6 +362,11 @@ func _apply_damage(attacker, target, damage: int, peak_title: String) -> Diction
 		"killed": killed,
 		"overkill": overkill,
 		"target_name": _name_of(target),
+		"target_id": str(target.gladiator.id),
+		"target_side": target.side,
+		"target_hp": maxi(target.hp, 0),
+		"target_max_hp": target.max_hp,
+		"target_alive": target.is_active(),
 	}
 
 
@@ -569,6 +589,7 @@ func _team_payload(team: Array) -> Array[Dictionary]:
 			"stats": combatant.gladiator.stats.duplicate(),
 			"traits": combatant.gladiator.traits.duplicate(),
 			"age": combatant.gladiator.age,
+			"stars": combatant.gladiator.star_rating(),
 			"personal_info": combatant.gladiator.personal_info.duplicate(),
 		})
 	return payload

@@ -18,7 +18,12 @@ const TRAIN_COST := 25
 const REST_COST := 10
 const REPORT_DAYS := 3
 const CHAMPION_ROUNDS := 3
-const CALENDAR_LOOKAHEAD := 6
+const CALENDAR_LOOKAHEAD := 45
+const CALENDAR_YEAR := 2026
+const CALENDAR_START_MONTH := 12
+const CALENDAR_START_DAY := 1
+const MONTH_NAMES := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const MONTH_ABBR := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 const CALENDAR_TIER_PATTERN := [0, 1, 0, 2, 1, 0, 2]
 const INJURY_POOL := ["Deep cut", "Cracked ribs", "Torn shoulder", "Bad knee", "Concussion"]
 const TRAINING_STATS := ["str", "agi", "vit", "skl", "mor"]
@@ -88,7 +93,7 @@ func _init(seed_value: int = 0) -> void:
 	scout.recruits_changed.connect(_on_scout_changed)
 	scout.roster_changed.connect(_on_scout_changed)
 	_ensure_calendar()
-	_log("The ludus opens its gates. Day %d begins." % day)
+	_log("The ludus opens its gates. %s begins." % date_label(day))
 
 
 func seed_founding_roster() -> void:
@@ -261,13 +266,13 @@ func advance_day() -> Dictionary:
 	var paid := gold >= upkeep
 	if paid:
 		gold -= upkeep
-		_log("Day %d. Paid %d upkeep." % [day, upkeep])
+		_log("%s. Paid %d upkeep." % [date_label(day), upkeep])
 	else:
 		var shortfall := upkeep - gold
 		gold = 0
 		for fighter in scout.roster:
 			fighter.stats["mor"] = clampi(fighter.get_stat("mor") - 5, 5, 95)
-		_log("Day %d. Upkeep short by %d gold. The camp grumbles." % [day, shortfall])
+		_log("%s. Upkeep short by %d gold. The camp grumbles." % [date_label(day), shortfall])
 	_expire_reports()
 	_mark_missed_events()
 	_ensure_calendar()
@@ -383,6 +388,83 @@ func get_calendar_upcoming(limit: int = 5) -> Array[Dictionary]:
 	return upcoming
 
 
+func date_dict_for_day(day_value: int) -> Dictionary:
+	var base := int(Time.get_unix_time_from_datetime_dict({
+		"year": CALENDAR_YEAR,
+		"month": CALENDAR_START_MONTH,
+		"day": CALENDAR_START_DAY,
+		"hour": 12,
+		"minute": 0,
+		"second": 0,
+	}))
+	return Time.get_datetime_dict_from_unix_time(base + (day_value - 1) * 86400)
+
+
+func short_date_label(day_value: int) -> String:
+	var date := date_dict_for_day(day_value)
+	return "%s %d" % [str(MONTH_ABBR[int(date.get("month", 1)) - 1]), int(date.get("day", 1))]
+
+
+func date_label(day_value: int) -> String:
+	var date := date_dict_for_day(day_value)
+	return "%s %d, %d" % [
+		str(MONTH_NAMES[int(date.get("month", 1)) - 1]),
+		int(date.get("day", 1)),
+		int(date.get("year", CALENDAR_YEAR)),
+	]
+
+
+func month_label(day_value: int) -> String:
+	var date := date_dict_for_day(day_value)
+	return "%s %d" % [
+		str(MONTH_NAMES[int(date.get("month", 1)) - 1]),
+		int(date.get("year", CALENDAR_YEAR)),
+	]
+
+
+func event_on_day(target_day: int) -> Dictionary:
+	for event in calendar:
+		if int(event.get("day", 0)) == target_day:
+			return event
+	return {}
+
+
+func month_grid(day_value: int) -> Dictionary:
+	var current := date_dict_for_day(day_value)
+	var year := int(current.get("year", CALENDAR_YEAR))
+	var month := int(current.get("month", 1))
+	var first_unix := int(Time.get_unix_time_from_datetime_dict({
+		"year": year, "month": month, "day": 1,
+		"hour": 12, "minute": 0, "second": 0,
+	}))
+	var first := Time.get_datetime_dict_from_unix_time(first_unix)
+	var start_unix := int(Time.get_unix_time_from_datetime_dict({
+		"year": CALENDAR_YEAR,
+		"month": CALENDAR_START_MONTH,
+		"day": CALENDAR_START_DAY,
+		"hour": 12, "minute": 0, "second": 0,
+	}))
+	return {
+		"year": year,
+		"month": month,
+		"label": month_label(day_value),
+		"first_weekday": int(first.get("weekday", 0)),
+		"days": _days_in_month(month, year),
+		"first_abs_day": 1 + int(round(float(first_unix - start_unix) / 86400.0)),
+	}
+
+
+func _days_in_month(month: int, year: int) -> int:
+	var lengths := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	if month == 2 and _is_leap_year(year):
+		return 29
+	return int(lengths[clampi(month - 1, 0, 11)])
+
+
+func _is_leap_year(year: int) -> bool:
+	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
 func find_calendar_event(event_id: String) -> Dictionary:
 	for event in calendar:
 		if str(event.get("id", "")) == event_id:
@@ -404,7 +486,6 @@ func accept_calendar_event(event_id: String) -> Dictionary:
 		tournament["event_id"] = event_id
 		if not pending_match.is_empty():
 			pending_match["enemy_name"] = str(event.get("opponent_name", pending_match.get("enemy_name", "")))
-			pending_match["stars"] = int(event.get("stars", 1))
 		_log("Accepted the day %d %s against %s." % [day, str(event.get("tier_name", "event")), str(event.get("opponent_name", "the challengers"))])
 		state_changed.emit()
 	return result
@@ -437,7 +518,6 @@ func _ensure_calendar() -> void:
 		var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
 		var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
 		var tier: Dictionary = TOURNAMENTS[tier_index]
-		var stars := _opponent_stars(tier_index, 1, target_day)
 		var opponent_index := (target_day * 2 + tier_index) % ENEMY_NAMES.size()
 		calendar.append({
 			"id": "evt_%03d" % _calendar_serial,
@@ -447,16 +527,9 @@ func _ensure_calendar() -> void:
 			"entry": int(tier.get("entry", 0)),
 			"purse": int(tier.get("purse", 0)),
 			"opponent_name": str(ENEMY_NAMES[opponent_index]),
-			"stars": stars,
 			"status": "scheduled",
 		})
 		_calendar_serial += 1
-
-
-func _opponent_stars(tier_index: int, round_number: int, seed_day: int = 1) -> int:
-	var base_stars := [1, 2, 4]
-	var base: int = int(base_stars[clampi(tier_index, 0, base_stars.size() - 1)])
-	return clampi(base + round_number - 1 + ((seed_day + tier_index) % 2), 1, 5)
 
 
 func _mark_missed_events() -> void:
@@ -530,7 +603,6 @@ func _prepare_pending_match() -> bool:
 	var round_number := int(tournament.get("round", 1))
 	var strength := float(tier.get("strength", 1.0)) + (round_number - 1) * 0.05
 	var enemies := _generate_enemies(strength)
-	var stars := _opponent_stars(tier_index, round_number, day)
 	pending_match = {
 		"tier_index": tier_index,
 		"tier_name": str(tier.get("name", "")),
@@ -538,7 +610,6 @@ func _prepare_pending_match() -> bool:
 		"rounds": CHAMPION_ROUNDS,
 		"purse": int(tier.get("purse", 0)),
 		"enemy_name": str(ENEMY_NAMES[_rng.randi_range(0, ENEMY_NAMES.size() - 1)]),
-		"stars": stars,
 		"player": deployed.duplicate(),
 		"enemy": enemies,
 	}
@@ -771,7 +842,7 @@ func recent_log(count: int = 6) -> Array[String]:
 
 
 func _log(text: String) -> void:
-	var line := "[Day %d] %s" % [day, text]
+	var line := "[%s] %s" % [date_label(day), text]
 	log_entries.append(line)
 	if log_entries.size() > 80:
 		log_entries.pop_front()

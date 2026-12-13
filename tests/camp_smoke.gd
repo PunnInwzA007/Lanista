@@ -18,7 +18,12 @@ func _run() -> void:
 	_check(camp.lineup[0] == second_id, "lineup reorder")
 	var fighter = camp.get_roster()[0]
 	_check(fighter.age >= 16, "age generated")
+	_check(fighter.star_rating() >= 0.5 and fighter.star_rating() <= 5.0, "gladiator star rating")
 	_check(not str(fighter.personal_info.get("origin", "")).is_empty(), "personal info generated")
+	_check("2026" in camp.date_label(camp.day), "explicit calendar year")
+	var month_context: Dictionary = camp.month_grid(camp.day)
+	_check(int(month_context.get("year", 0)) == 2026, "calendar grid year")
+	_check(int(month_context.get("month", 0)) == 12, "calendar grid month")
 	var train_result: Dictionary = camp.train(fighter, "str")
 	_check(bool(train_result.get("ok", false)), "training")
 	var rest_result: Dictionary = camp.rest(fighter)
@@ -32,7 +37,6 @@ func _run() -> void:
 	var upcoming: Array = camp.get_calendar_upcoming(3)
 	_check(not upcoming.is_empty(), "calendar has upcoming offers")
 	var first_offer: Dictionary = upcoming[0]
-	_check(int(first_offer.get("stars", 0)) >= 1 and int(first_offer.get("stars", 6)) <= 5, "calendar star rating")
 	_check(int(first_offer.get("purse", 0)) > 0, "calendar gold reward")
 	_check(not str(first_offer.get("opponent_name", "")).is_empty(), "calendar opponent")
 	var calendar_entry: Dictionary = camp.accept_calendar_event(str(first_offer.get("id", "")))
@@ -40,7 +44,6 @@ func _run() -> void:
 	_check(str(first_offer.get("status", "")) == "entered", "calendar offer marked entered")
 	_check(not camp.pending_match.is_empty(), "pending match")
 	_check(str(camp.pending_match.get("enemy_name", "")) == str(first_offer.get("opponent_name", "")), "calendar opponent reaches match")
-	_check(int(camp.pending_match.get("stars", 0)) == int(first_offer.get("stars", 0)), "calendar stars reach match")
 	var engine = CombatEngineScript.new(55)
 	var player_team: Array = camp.pending_match.get("player", [])
 	var enemy_team: Array = camp.pending_match.get("enemy", [])

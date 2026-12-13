@@ -62,7 +62,7 @@ static func fighter(gladiator) -> String:
 	if gladiator == null:
 		return "No fighter selected."
 	var lines: Array[String] = [
-		"%s — %s, age %d" % [str(gladiator.name), str(gladiator.role), gladiator.age],
+		"%s — %s, age %d  /  %s" % [str(gladiator.name), str(gladiator.role), gladiator.age, gladiator.star_text()],
 		role(str(gladiator.role)),
 		gladiator.personal_line(),
 		"Quirk: " + str(gladiator.personal_info.get("quirk", "None")),
@@ -85,7 +85,7 @@ static func match_fighter(entry: Dictionary) -> String:
 	var role_name := str(entry.get("role", ""))
 	var stats: Dictionary = entry.get("stats", {})
 	var lines: Array[String] = [
-		"%s — %s, age %d" % [str(entry.get("name", "")), role_name, int(entry.get("age", 0))],
+		"%s — %s, age %d  /  %.1f★" % [str(entry.get("name", "")), role_name, int(entry.get("age", 0)), float(entry.get("stars", 0.5))],
 		role(role_name),
 		position(str(entry.get("position", ""))),
 		_stat_line(stats),

@@ -6,6 +6,12 @@ extends Resource
 
 const ROLES := ["Iron Wall", "Reaper", "Viper", "Harrier"]
 const STAT_KEYS := ["str", "agi", "vit", "skl", "mor"]
+const STAR_WEIGHTS := {
+	"Iron Wall": {"str": 0.22, "agi": 0.08, "vit": 0.36, "skl": 0.16, "mor": 0.18},
+	"Reaper": {"str": 0.30, "agi": 0.16, "vit": 0.16, "skl": 0.24, "mor": 0.14},
+	"Viper": {"str": 0.12, "agi": 0.30, "vit": 0.12, "skl": 0.30, "mor": 0.16},
+	"Harrier": {"str": 0.16, "agi": 0.30, "vit": 0.16, "skl": 0.18, "mor": 0.20},
+}
 
 @export var id: String = ""
 @export var name: String = ""
@@ -74,6 +80,32 @@ func stat_total() -> int:
 
 func has_trait(trait_name: String) -> bool:
 	return traits.has(trait_name)
+
+
+func star_rating() -> float:
+	var weights: Dictionary = STAR_WEIGHTS.get(role, STAR_WEIGHTS["Viper"])
+	var score := 0.0
+	var total_weight := 0.0
+	for stat_id in STAT_KEYS:
+		var weight := float(weights.get(stat_id, 0.2))
+		score += get_stat(stat_id) * weight
+		total_weight += weight
+	if total_weight > 0.0:
+		score /= total_weight
+	var normalized := clampf((score - 20.0) / 75.0, 0.0, 1.0)
+	var stars := 0.5 + normalized * 4.5
+	var lore_bonus := traits.size() * 0.12
+	if not scars.is_empty():
+		lore_bonus += 0.1
+	lore_bonus += minf(wins * 0.05, 0.4)
+	if region == "rome":
+		lore_bonus += 0.1
+	stars = clampf(stars + lore_bonus, 0.5, 5.0)
+	return snappedf(stars, 0.5)
+
+
+func star_text() -> String:
+	return "%.1f★" % star_rating()
 
 
 func gain_exp(amount: int) -> int:

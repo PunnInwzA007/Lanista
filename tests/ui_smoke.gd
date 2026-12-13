@@ -23,6 +23,7 @@ func _run() -> void:
 		return
 	var camp = game_state.camp
 	_expect(camp.selected_region() == "rome", "camp starts on Rome")
+	_expect(ThemeDB.get_default_theme().get_font_size("font_size", "TooltipLabel") == 9, "tooltip font compact")
 
 	var britain := _find_button("Britain")
 	_expect(britain != null, "Britain button")
@@ -41,6 +42,25 @@ func _run() -> void:
 	_expect(camp.get_recruits().size() == 3, "scouts generate three reports")
 	_expect(_find_button("SKIP") != null, "calendar skip control")
 	_expect(_tooltip_count() >= 5, "camp tooltips present")
+	var calendar_button := _find_button("CALENDAR")
+	_expect(calendar_button != null, "calendar button exists")
+	if calendar_button != null:
+		calendar_button.pressed.emit()
+		await process_frame
+		var calendar_popup = camp_scene.get("_calendar_popup")
+		_expect(calendar_popup != null and calendar_popup.visible, "calendar popup opens")
+		var year_found := false
+		if calendar_popup != null:
+			for node in calendar_popup.find_children("*", "Label", true, false):
+				var label := node as Label
+				if label != null and "2026" in label.text:
+					year_found = true
+					break
+		_expect(year_found, "calendar shows explicit year")
+		await _capture("calendar_popup")
+		if calendar_popup != null:
+			calendar_popup.hide()
+		await process_frame
 	await _capture("camp_scouted")
 
 	var upcoming: Array = camp.get_calendar_upcoming(1)
@@ -66,6 +86,16 @@ func _run() -> void:
 	match_scene._begin_round()
 	_expect(match_scene._event_queue.size() > 1, "round events are queued for pacing")
 	_expect(match_scene._logged_events <= 2, "round events are not dumped at once")
+	for queued_event in match_scene._event_queue:
+		if queued_event.has("target_id"):
+			var target_id := str(queued_event.get("target_id", ""))
+			var target_card: Dictionary = match_scene._player_cards.get(target_id, {})
+			if target_card.is_empty():
+				target_card = match_scene._enemy_cards.get(target_id, {})
+			if not target_card.is_empty():
+				match_scene._apply_event_vitals(queued_event)
+				_expect(int(target_card["hp_bar"].value) == int(queued_event.get("target_hp", -1)), "strike updates HP immediately")
+				break
 	var iron_guard := _find_button("Iron Guard")
 	_expect(iron_guard != null, "tactic plan button exists")
 	if iron_guard != null:

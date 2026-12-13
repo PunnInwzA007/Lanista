@@ -8,6 +8,8 @@ var camp
 
 
 func _ready() -> void:
+	var default_theme := ThemeDB.get_default_theme()
+	default_theme.set_font_size("font_size", "TooltipLabel", 9)
 	get_window().min_size = Vector2i(960, 540)
 	reset_camp(0)
 

@@ -46,6 +46,7 @@ func _validate_region_catalogs() -> void:
 			_expect(gladiator.age >= 16 and gladiator.age <= 40, "age generated")
 			_expect(not gladiator.first_name.is_empty() and not gladiator.last_name.is_empty(), "full name parts generated")
 			_expect(gladiator.name == gladiator.full_name, "display name is full name")
+			_expect(gladiator.star_rating() >= 0.5 and gladiator.star_rating() <= 5.0, "gladiator star rating range")
 			for info_key in ["origin", "background", "temperament", "quirk", "note"]:
 				_expect(not str(gladiator.personal_info.get(info_key, "")).is_empty(), "personal info " + info_key)
 			_expect(gladiator.first_name in data["name_pool"], "given name from %s pool: %s" % [region_id, gladiator.first_name])

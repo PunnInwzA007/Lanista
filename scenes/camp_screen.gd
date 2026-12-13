@@ -29,6 +29,8 @@ var _record_label: Label
 var _roster_count_label: Label
 var _upkeep_label: Label
 var _upgrade_popup: PopupPanel
+var _calendar_popup: PopupPanel
+var _calendar_detail: VBoxContainer
 
 
 func _ready() -> void:
@@ -106,7 +108,7 @@ func _build_resource_bar() -> Control:
 	row.add_theme_constant_override("separation", 26)
 	_row_metric(row, "TREASURY", "_gold_label", UI.GOLD)
 	_row_metric(row, "REPUTATION", "_rep_label", UI.TEXT)
-	_row_metric(row, "DAY", "_day_label", UI.TEXT)
+	_row_metric(row, "DATE", "_day_label", UI.TEXT)
 	_row_metric(row, "BRACKETS WON", "_record_label", UI.SUCCESS)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -200,6 +202,14 @@ func _build_camp_column() -> Control:
 	advance.pressed.connect(_on_advance_day)
 	UI.style_secondary_button(advance)
 	lineup_buttons.add_child(advance)
+	var calendar_button := Button.new()
+	calendar_button.text = "CALENDAR"
+	calendar_button.tooltip_text = "Open the monthly calendar, inspect dates, enter a scheduled bout, or advance the day."
+	calendar_button.custom_minimum_size = Vector2(110, 30)
+	calendar_button.focus_mode = Control.FOCUS_ALL
+	calendar_button.pressed.connect(_open_calendar_popup)
+	UI.style_secondary_button(calendar_button)
+	lineup_buttons.add_child(calendar_button)
 	var upkeep_label := UI.label("Upkeep is paid on advance.", 9, UI.MUTED)
 	upkeep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lineup_buttons.add_child(upkeep_label)
@@ -322,7 +332,7 @@ func _refresh_all() -> void:
 func _refresh_resources() -> void:
 	_gold_label.text = str(_camp.gold)
 	_rep_label.text = str(_camp.reputation)
-	_day_label.text = str(_camp.day)
+	_day_label.text = _camp.date_label(_camp.day)
 	_record_label.text = str(_camp.championships)
 	_roster_count_label.text = "%d FIGHTERS" % _camp.get_roster().size()
 	_upkeep_label.text = "Upkeep %d/day" % _camp.upkeep_cost()
@@ -347,12 +357,13 @@ func _refresh_roster() -> void:
 	for fighter in roster:
 		var in_lineup: bool = _camp.lineup.has(str(fighter.id))
 		var button := Button.new()
-		button.text = "%s, %d\n%s  /  %s  /  TOTAL %d" % [
+		button.text = "%s, %d\n%s  /  %s  /  TOTAL %d  /  %s" % [
 			str(fighter.name),
 			fighter.age,
 			str(fighter.role),
 			"LINEUP" if in_lineup else ("INJURED" if not fighter.is_available() else "READY"),
 			fighter.stat_total(),
+			fighter.star_text(),
 		]
 		button.tooltip_text = Tips.fighter(fighter)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -379,6 +390,9 @@ func _refresh_detail() -> void:
 	var name_label := UI.label("%s, %d" % [str(fighter.name), fighter.age], 18, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(name_label)
+	var star_tag := UI.label(fighter.star_text(), 10, UI.GOLD)
+	star_tag.tooltip_text = "Weighted combat rating from stats, role, traits, scars, wins, and regional lore."
+	header.add_child(star_tag)
 	var role_tag := UI.label(str(fighter.role).to_upper(), 9, UI.role_color(str(fighter.role)))
 	role_tag.tooltip_text = Tips.role(str(fighter.role))
 	header.add_child(role_tag)
@@ -536,7 +550,7 @@ func _refresh_lineup() -> void:
 			UI.style_region_button(down)
 			down.add_theme_font_size_override("font_size", 8)
 			hbox.add_child(down)
-			hbox.add_child(UI.label("TOTAL %d" % fighter.stat_total(), 9, UI.GOLD))
+			hbox.add_child(UI.label("TOTAL %d  %s" % [fighter.stat_total(), fighter.star_text()], 9, UI.GOLD))
 		else:
 			var empty := UI.label("EMPTY", 10, UI.MUTED)
 			empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -564,10 +578,7 @@ func _refresh_tournament() -> void:
 		], 11, UI.GOLD))
 		var pending: Dictionary = _camp.pending_match
 		if not pending.is_empty():
-			_tournament_box.add_child(UI.label("Next: %s  %s" % [
-				str(pending.get("enemy_name", "Challengers")),
-				_star_text(int(pending.get("stars", 1))),
-			], 10, UI.WARNING))
+			_tournament_box.add_child(UI.label("Next: " + str(pending.get("enemy_name", "Challengers")), 10, UI.WARNING))
 			var fight := Button.new()
 			fight.text = "FIGHT ROUND %d" % round_number
 			fight.custom_minimum_size = Vector2(0, 32)
@@ -586,7 +597,7 @@ func _refresh_tournament() -> void:
 			_tournament_box.add_child(prepare)
 		return
 
-	_tournament_box.add_child(UI.label("CALENDAR  /  DAY %d" % _camp.day, 10, UI.MUTED))
+	_tournament_box.add_child(UI.label("CALENDAR  /  %s" % _camp.month_label(_camp.day).to_upper(), 10, UI.MUTED))
 	var upcoming: Array = _camp.get_calendar_upcoming(3)
 	if upcoming.is_empty():
 		_tournament_box.add_child(UI.label("No scheduled arena offers. Advance the day.", 9, UI.DIM))
@@ -594,14 +605,12 @@ func _refresh_tournament() -> void:
 	for event in upcoming:
 		var tier: Dictionary = _camp.tier_status(int(event.get("tier_index", 0)))
 		var status := str(event.get("status", "scheduled"))
-		var stars := int(event.get("stars", 1))
-		var star_text := _star_text(stars)
 		var row := UI.panel(UI.CARD_INNER, Color("#302820"), 6, 1)
-		row.tooltip_text = "%s vs %s\n%s\nStars: %d/5\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
+		row.tooltip_text = "%s — %s vs %s\n%s\nEntry %dG / Purse %dG / Requires %d reputation.\n%s" % [
+			_camp.date_label(int(event.get("day", 0))),
 			str(event.get("tier_name", "")),
 			str(event.get("opponent_name", "Challengers")),
 			str(tier.get("blurb", "")),
-			stars,
 			int(event.get("entry", 0)),
 			int(event.get("purse", 0)),
 			int(tier.get("min_rep", 0)),
@@ -613,13 +622,13 @@ func _refresh_tournament() -> void:
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 0)
-		var day_text := "TODAY" if int(event.get("day", 0)) == _camp.day else "DAY %d" % int(event.get("day", 0))
-		info.add_child(UI.label("%s  /  %s  %s" % [day_text, str(event.get("tier_name", "")), star_text], 10, UI.TEXT if status == "scheduled" else UI.DIM))
+		var day_text: String = "TODAY · " + _camp.short_date_label(int(event.get("day", 0))) if int(event.get("day", 0)) == _camp.day else _camp.short_date_label(int(event.get("day", 0)))
+		info.add_child(UI.label("%s  /  %s" % [day_text, str(event.get("tier_name", ""))], 10, UI.TEXT if status == "scheduled" else UI.DIM))
 		info.add_child(UI.label("%s  /  %dG entry  /  %dG purse" % [status.to_upper(), int(event.get("entry", 0)), int(event.get("purse", 0))], 8, UI.MUTED))
 		hbox.add_child(info)
 		if status == "scheduled":
 			var enter := Button.new()
-			enter.text = "ENTER" if int(event.get("day", 0)) == _camp.day else "DAY %d" % int(event.get("day", 0))
+			enter.text = "ENTER" if int(event.get("day", 0)) == _camp.day else _camp.short_date_label(int(event.get("day", 0)))
 			enter.custom_minimum_size = Vector2(60, 28)
 			enter.tooltip_text = "Enter this scheduled offer. Entry fee %d gold; requires %d reputation and four available fighters." % [
 				int(event.get("entry", 0)), int(tier.get("min_rep", 0))
@@ -659,11 +668,11 @@ func _refresh_memorial() -> void:
 		_memorial_box.add_child(UI.label("No fallen yet. The sand is patient.", 9, UI.DIM))
 		return
 	for record in _camp.memorial.slice(maxi(0, _camp.memorial.size() - 3), _camp.memorial.size()):
-		var text := "%s  /  %s  /  %s  /  day %d" % [
+		var text := "%s  /  %s  /  %s  /  %s" % [
 			str(record.get("name", "")),
 			str(record.get("role", "")),
 			str(record.get("cause", "")),
-			int(record.get("day", 0)),
+			_camp.date_label(int(record.get("day", 0))),
 		]
 		_memorial_box.add_child(UI.label(text, 9, UI.MUTED))
 
@@ -695,6 +704,7 @@ func _make_scout_card(fighter) -> Control:
 	var name_label := UI.label("%s, %d" % [str(fighter.name), fighter.age], 14, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
+	top.add_child(UI.label(fighter.star_text(), 9, UI.GOLD))
 	top.add_child(UI.label(str(fighter.role).to_upper(), 8, UI.role_color(str(fighter.role))))
 	box.add_child(top)
 	box.add_child(UI.label("%s  /  %s skin  /  %s hair  /  %s" % [
@@ -848,11 +858,156 @@ func _on_release(fighter) -> void:
 
 func _on_advance_day() -> void:
 	var result: Dictionary = _camp.advance_day()
-	_set_status("Day %d. Upkeep %d gold (%s). Scout reports expired where due." % [
-		_camp.day,
+	_set_status("Advanced to %s. Upkeep %d gold (%s). Scout reports expired where due." % [
+		_camp.date_label(_camp.day),
 		int(result.get("upkeep", 0)),
 		"paid" if bool(result.get("paid", false)) else "unpaid",
 	], "success" if bool(result.get("paid", false)) else "warning")
+
+
+func _open_calendar_popup() -> void:
+	if _calendar_popup != null:
+		_calendar_popup.queue_free()
+	_calendar_popup = PopupPanel.new()
+	_calendar_popup.transparent_bg = false
+	add_child(_calendar_popup)
+	var panel := UI.panel(UI.PANEL, UI.BORDER, 10)
+	panel.custom_minimum_size = Vector2(620, 610)
+	var pad := UI.padding(16, 12)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 7)
+	box.add_child(UI.label("CALENDAR  /  %s" % _camp.month_label(_camp.day).to_upper(), 15, UI.GOLD))
+	box.add_child(UI.label("TODAY: %s  /  Inspect any date. Enter only today's scheduled bout, skip ahead, or advance the day." % _camp.date_label(_camp.day), 9, UI.MUTED))
+
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 3)
+	grid.add_theme_constant_override("v_separation", 3)
+	for weekday in ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]:
+		var header := UI.label(weekday, 8, UI.DIM)
+		header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		header.custom_minimum_size = Vector2(80, 14)
+		grid.add_child(header)
+	var context: Dictionary = _camp.month_grid(_camp.day)
+	for _blank in int(context.get("first_weekday", 0)):
+		var empty := Control.new()
+		empty.custom_minimum_size = Vector2(80, 48)
+		grid.add_child(empty)
+	var first_abs_day := int(context.get("first_abs_day", 1))
+	var days_count := int(context.get("days", 30))
+	for date_number in range(1, days_count + 1):
+		var absolute_day := first_abs_day + date_number - 1
+		var event: Dictionary = _camp.event_on_day(absolute_day)
+		var day_button := Button.new()
+		day_button.text = str(date_number)
+		if not event.is_empty():
+			day_button.text += "\n%dG bout" % int(event.get("purse", 0))
+		day_button.tooltip_text = _camp.date_label(absolute_day)
+		if not event.is_empty():
+			day_button.tooltip_text += "\n%s vs %s — %dG purse" % [
+				str(event.get("tier_name", "")),
+				str(event.get("opponent_name", "Challengers")),
+				int(event.get("purse", 0)),
+			]
+		day_button.custom_minimum_size = Vector2(80, 48)
+		day_button.focus_mode = Control.FOCUS_ALL
+		day_button.clip_text = true
+		day_button.pressed.connect(_on_calendar_date_selected.bind(absolute_day))
+		UI.style_region_button(day_button)
+		day_button.add_theme_font_size_override("font_size", 9)
+		if absolute_day == _camp.day:
+			day_button.add_theme_color_override("font_color", UI.SUCCESS)
+			day_button.add_theme_color_override("font_focus_color", UI.SUCCESS)
+		elif not event.is_empty() and str(event.get("status", "")) == "scheduled":
+			day_button.add_theme_color_override("font_color", UI.GOLD)
+		grid.add_child(day_button)
+	box.add_child(grid)
+
+	_calendar_detail = VBoxContainer.new()
+	_calendar_detail.add_theme_constant_override("separation", 4)
+	box.add_child(_calendar_detail)
+
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 8)
+	var advance := Button.new()
+	advance.text = "ADVANCE DAY"
+	advance.custom_minimum_size = Vector2(140, 32)
+	advance.focus_mode = Control.FOCUS_ALL
+	advance.pressed.connect(_on_calendar_advance_day)
+	UI.style_secondary_button(advance)
+	bottom.add_child(advance)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(spacer)
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(90, 32)
+	close.focus_mode = Control.FOCUS_ALL
+	close.pressed.connect(_calendar_popup.hide)
+	UI.style_secondary_button(close)
+	bottom.add_child(close)
+	box.add_child(bottom)
+
+	pad.add_child(box)
+	panel.add_child(pad)
+	_calendar_popup.add_child(panel)
+	_calendar_popup.popup_centered(Vector2i(680, 680))
+	_on_calendar_date_selected(_camp.day)
+
+
+func _on_calendar_date_selected(absolute_day: int) -> void:
+	if _calendar_detail == null:
+		return
+	UI.clear_children(_calendar_detail)
+	_calendar_detail.add_child(UI.label(_camp.date_label(absolute_day), 12, UI.TEXT))
+	var event: Dictionary = _camp.event_on_day(absolute_day)
+	if event.is_empty():
+		_calendar_detail.add_child(UI.label("No scheduled bout. Advance the day or inspect another date.", 9, UI.MUTED))
+		return
+	var tier: Dictionary = _camp.tier_status(int(event.get("tier_index", 0)))
+	_calendar_detail.add_child(UI.label("%s vs %s  /  %dG purse" % [
+		str(event.get("tier_name", "")),
+		str(event.get("opponent_name", "Challengers")),
+		int(event.get("purse", 0)),
+	], 10, UI.GOLD))
+	_calendar_detail.add_child(UI.label("%s  /  %dG entry  /  requires %d reputation" % [
+		str(event.get("status", "scheduled")).to_upper(),
+		int(event.get("entry", 0)),
+		int(tier.get("min_rep", 0)),
+	], 9, UI.MUTED))
+	var status := str(event.get("status", "scheduled"))
+	if status == "scheduled":
+		var actions := HBoxContainer.new()
+		actions.add_theme_constant_override("separation", 6)
+		if absolute_day == _camp.day:
+			var enter := Button.new()
+			enter.text = "ENTER BOUT"
+			enter.custom_minimum_size = Vector2(120, 28)
+			enter.disabled = not bool(tier.get("unlocked", false)) or _camp.gold < int(event.get("entry", 0)) or not _camp.tournament.is_empty()
+			enter.pressed.connect(_on_calendar_enter.bind(str(event.get("id", ""))))
+			UI.style_primary_button(enter)
+			actions.add_child(enter)
+		var skip := Button.new()
+		skip.text = "SKIP"
+		skip.custom_minimum_size = Vector2(70, 28)
+		skip.pressed.connect(_on_calendar_skip_from_popup.bind(str(event.get("id", ""))))
+		UI.style_secondary_button(skip)
+		actions.add_child(skip)
+		_calendar_detail.add_child(actions)
+	if absolute_day > _camp.day:
+		_calendar_detail.add_child(UI.label("Future date — advance days or skip this offer now.", 8, UI.DIM))
+
+
+func _on_calendar_skip_from_popup(event_id: String) -> void:
+	_on_calendar_skip(event_id)
+	if _calendar_popup != null:
+		_calendar_popup.hide()
+
+
+func _on_calendar_advance_day() -> void:
+	_on_advance_day()
+	if _calendar_popup != null:
+		_calendar_popup.hide()
 
 
 func _on_calendar_enter(event_id: String) -> void:
@@ -890,11 +1045,6 @@ func _set_status(message: String, tone: String = "normal") -> void:
 			_status_label.add_theme_color_override("font_color", UI.WARNING)
 		_:
 			_status_label.add_theme_color_override("font_color", UI.MUTED)
-
-
-func _star_text(stars: int) -> String:
-	var filled := clampi(stars, 0, 5)
-	return "★".repeat(filled) + "☆".repeat(5 - filled)
 
 
 func _build_fatal(message: String) -> void:

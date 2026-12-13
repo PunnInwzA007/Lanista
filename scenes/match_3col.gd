@@ -407,6 +407,9 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	var name_label := UI.label("%s, %d" % [str(entry.get("name", "")), int(entry.get("age", 0))], 15, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
+	var star_label := UI.label("%.1f★" % float(entry.get("stars", 0.5)), 10, UI.GOLD)
+	star_label.tooltip_text = "Weighted gladiator rating: stats, role, traits, scars, wins, and regional lore."
+	top.add_child(star_label)
 	var role_label := UI.label(str(entry.get("role", "")).to_upper(), 9, UI.role_color(str(entry.get("role", ""))))
 	role_label.tooltip_text = Tips.role(str(entry.get("role", "")))
 	top.add_child(role_label)
@@ -432,7 +435,13 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	hp_row.add_child(hp_label)
 	box.add_child(hp_row)
 
-	return {"panel": panel, "hp_bar": hp_bar, "hp_label": hp_label, "meta": meta_label}
+	return {
+		"panel": panel,
+		"hp_bar": hp_bar,
+		"hp_label": hp_label,
+		"meta": meta_label,
+		"position": str(entry.get("position", "")),
+	}
 
 
 func _schedule_next_event(current: Dictionary) -> void:
@@ -546,21 +555,51 @@ func _play_event(event: Dictionary) -> void:
 		_pulse_feedback(tone)
 	elif tone in ["hit", "crit"]:
 		_fx.strike(str(event.get("target_side", "enemy")), tone == "crit")
-		if tone == "crit":
-			_pulse_feedback(tone)
+		_pulse_feedback(tone)
+	_apply_event_vitals(event)
 	_log.append_text("[color=#%s]%s[/color]\n" % [color.to_html(false), text])
 	_logged_events += 1
 
 
+func _apply_event_vitals(event: Dictionary) -> void:
+	var target_id := str(event.get("target_id", ""))
+	if target_id.is_empty():
+		return
+	var card: Dictionary = _player_cards.get(target_id, {})
+	var side := "player"
+	if card.is_empty():
+		card = _enemy_cards.get(target_id, {})
+		side = "enemy"
+	if card.is_empty():
+		return
+	var hp := int(event.get("target_hp", 0))
+	var max_hp := maxi(1, int(event.get("target_max_hp", 1)))
+	var alive := bool(event.get("target_alive", true))
+	var bar: ProgressBar = card["hp_bar"]
+	bar.max_value = max_hp
+	bar.value = hp
+	card["hp_label"].text = "%d/%d" % [hp, max_hp]
+	card["meta"].text = "%s  /  %s" % [
+		str(card.get("position", "")).to_upper(),
+		"ALIVE" if alive else "FALLEN",
+	]
+	card["panel"].modulate = Color(1, 1, 1, 1) if alive else Color(0.55, 0.5, 0.48, 0.8)
+	var fill := UI.SUCCESS if side == "player" else UI.WARNING
+	if float(hp) / max_hp <= 0.3:
+		fill = Color("#d94935")
+	bar.add_theme_stylebox_override("fill", UI.panel_style(fill, Color(0, 0, 0, 0), 3, 0))
+
+
 func _pulse_feedback(tone: String) -> void:
-	_hit_stop = 0.16 if tone in ["crit", "death", "highlight"] else 0.08
+	var strong := tone in ["crit", "death", "highlight"]
+	_hit_stop = 0.16 if strong else 0.06
 	if _flash == null:
 		return
 	if _flash_tween != null and _flash_tween.is_valid():
 		_flash_tween.kill()
-	_flash.modulate.a = 0.24
+	_flash.modulate.a = 0.24 if strong else 0.12
 	_flash_tween = create_tween()
-	_flash_tween.tween_property(_flash, "modulate:a", 0.0, 0.22)
+	_flash_tween.tween_property(_flash, "modulate:a", 0.0, 0.22 if strong else 0.14)
 
 
 func _show_highlight(event: Dictionary) -> void:
