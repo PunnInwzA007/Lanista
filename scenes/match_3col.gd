@@ -515,14 +515,15 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 	top.add_child(role_label)
 	box.add_child(top)
 
-	var meta_label := UI.label("%s·%s  /  %s  /  %s %d" % [
+	var meta_label := UI.label("%s·%s  /  %s %s  /  %s %d" % [
 		str(entry.get("position", "")).to_upper(),
 		str(entry.get("lane", "center")).left(1).to_upper(),
 		str(entry.get("tactical_role", "Duelist")),
+		"★".repeat(int(entry.get("affinity", 1))) + "☆".repeat(5 - int(entry.get("affinity", 1))),
 		str(entry.get("fatigue_state", "Fresh")).to_upper(),
 		int(entry.get("fatigue", 0)),
 	], 8, UI.MUTED)
-	meta_label.tooltip_text = str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty.")) + "\n" + str(entry.get("tactical_role", "")) + " role: " + str(entry.get("role_data", {}).get("summary", ""))
+	meta_label.tooltip_text = str(entry.get("fatigue_penalty", "Fresh — no fatigue penalty.")) + "\n" + str(entry.get("tactical_role", "")) + " role: " + str(entry.get("role_data", {}).get("summary", "")) + "\nAffinity: " + str(entry.get("affinity", 1)) + "/5"
 	var fatigue_state := str(entry.get("fatigue_state", "Fresh"))
 	if fatigue_state == "Exhausted":
 		meta_label.add_theme_color_override("font_color", UI.WARNING)
@@ -552,6 +553,7 @@ func _make_fighter_card(entry: Dictionary, side: String) -> Dictionary:
 		"position": str(entry.get("position", "")),
 		"lane": str(entry.get("lane", "center")),
 		"tactical_role": str(entry.get("tactical_role", "Duelist")),
+		"affinity": int(entry.get("affinity", 1)),
 		"fatigue_state": fatigue_state,
 		"fatigue": int(entry.get("fatigue", 0)),
 	}
@@ -641,9 +643,10 @@ func _refresh_live_tactics() -> void:
 				break
 		var button := Button.new()
 		if combatant != null:
-			button.text = "%s\n%s\n%s" % [
+			button.text = "%s\n%s %s\n%s" % [
 				str(combatant.gladiator.name),
 				str(combatant.role_id),
+				combatant.gladiator.role_affinity_stars(str(combatant.role_id)),
 				TacticalData.slot_label(str(slot_id)),
 			]
 		else:
@@ -664,7 +667,12 @@ func _refresh_live_tactics() -> void:
 			selected = combatant
 			break
 	if selected != null:
-		_live_tactics_info.add_child(UI.label("%s  /  %s  /  %s" % [str(selected.gladiator.name), selected.role_id, TacticalData.slot_label(selected.tactical_slot)], 9, UI.TEXT))
+		_live_tactics_info.add_child(UI.label("%s  /  %s %s  /  %s" % [
+			str(selected.gladiator.name),
+			selected.role_id,
+			selected.gladiator.role_affinity_stars(selected.role_id),
+			TacticalData.slot_label(selected.tactical_slot),
+		], 9, UI.TEXT))
 	var next_fighter := Button.new()
 	next_fighter.text = "SELECT NEXT FIGHTER"
 	next_fighter.custom_minimum_size = Vector2(0, 24)
@@ -672,13 +680,14 @@ func _refresh_live_tactics() -> void:
 	UI.style_secondary_button(next_fighter)
 	_live_tactics_info.add_child(next_fighter)
 	UI.clear_children(_live_tactics_roles)
-	for row_id in TacticalData.ROWS:
+	var row_id := TacticalData.slot_row(selected.tactical_slot) if selected != null else ""
+	if selected != null:
+		_live_tactics_roles.add_child(UI.label("ROW LOCKED: %s" % str(TacticalData.ROW_LABELS.get(row_id, row_id)).to_upper(), 8, UI.WARNING))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
-		row.add_child(UI.label(str(TacticalData.ROW_LABELS.get(row_id, row_id)), 8, UI.DIM))
 		for role_id in TacticalData.roles_for_row(row_id):
 			var role_button := Button.new()
-			role_button.text = str(role_id)
+			role_button.text = "%s %s" % [str(role_id), selected.gladiator.role_affinity_stars(str(role_id))]
 			role_button.custom_minimum_size = Vector2(0, 24)
 			role_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			role_button.add_theme_font_size_override("font_size", 8)
@@ -775,6 +784,7 @@ func _play_log_tail() -> void:
 func _play_event(event: Dictionary) -> void:
 	var tone := str(event.get("tone", "normal"))
 	var text := str(event.get("text", ""))
+	var bbcode := str(event.get("bbcode", text))
 	var color := UI.TEXT
 	match tone:
 		"system":
@@ -799,7 +809,7 @@ func _play_event(event: Dictionary) -> void:
 		_fx.strike(str(event.get("target_side", "enemy")), tone == "crit")
 		_pulse_feedback(tone)
 	_apply_event_vitals(event)
-	_log.append_text("[color=#%s]%s[/color]\n" % [color.to_html(false), text])
+	_log.append_text("[color=#%s]%s[/color]\n" % [color.to_html(false), bbcode])
 	_logged_events += 1
 
 
@@ -821,10 +831,11 @@ func _apply_event_vitals(event: Dictionary) -> void:
 	bar.max_value = max_hp
 	bar.value = hp
 	card["hp_label"].text = "%d/%d" % [hp, max_hp]
-	card["meta"].text = "%s·%s  /  %s  /  %s %d" % [
+	card["meta"].text = "%s·%s  /  %s %s  /  %s %d" % [
 		str(card.get("position", "")).to_upper(),
 		str(card.get("lane", "center")).left(1).to_upper(),
 		"FALLEN" if not alive else str(card.get("tactical_role", "Duelist")),
+		"★".repeat(int(card.get("affinity", 1))) + "☆".repeat(5 - int(card.get("affinity", 1))),
 		str(card.get("fatigue_state", "Fresh")).to_upper(),
 		int(card.get("fatigue", 0)),
 	]
@@ -878,10 +889,11 @@ func _update_team_cards(side: String, widgets: Dictionary) -> void:
 		bar.max_value = max_hp
 		bar.value = hp
 		card["hp_label"].text = "%d/%d" % [hp, max_hp]
-		card["meta"].text = "%s·%s  /  %s  /  %s %d" % [
+		card["meta"].text = "%s·%s  /  %s %s  /  %s %d" % [
 			str(entry.get("position", "")).to_upper(),
 			str(entry.get("lane", "center")).left(1).to_upper(),
 			"FALLEN" if not alive else str(entry.get("tactical_role", "Duelist")),
+			"★".repeat(int(entry.get("affinity", 1))) + "☆".repeat(5 - int(entry.get("affinity", 1))),
 			str(entry.get("fatigue_state", "Fresh")).to_upper(),
 			int(entry.get("fatigue", 0)),
 		]

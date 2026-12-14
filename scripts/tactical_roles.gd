@@ -133,6 +133,17 @@ static func roles_for_row(row_id: String) -> Array[String]:
 	return result
 
 
+static func resolve_role_for_slot(role_id: String, slot: String, class_role: String = "") -> String:
+	var row_id := slot_row(slot)
+	var valid := roles_for_row(row_id)
+	if role_id in valid:
+		return role_id
+	var preferred := default_role(class_role)
+	if preferred in valid:
+		return preferred
+	return str(valid[0]) if not valid.is_empty() else "Duelist"
+
+
 static func role_tooltip(role_id: String) -> String:
 	var data := get_role(role_id)
 	return "%s\n%s\nUP: %s\nDOWN: %s" % [

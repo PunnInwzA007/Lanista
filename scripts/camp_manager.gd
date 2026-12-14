@@ -744,6 +744,7 @@ func _sync_tactical_grid() -> void:
 		if slot.is_empty():
 			continue
 		fighter.tactical_slot = slot
+		fighter.tactical_role = TacticalData.resolve_role_for_slot(str(fighter.tactical_role), slot, str(fighter.role))
 		tactical_grid[slot] = str(fighter.id)
 
 
@@ -783,13 +784,55 @@ func move_tactical_fighter(fighter_id: String, target_slot: String) -> Dictionar
 		var occupant = find_gladiator(occupant_id)
 		if occupant != null:
 			occupant.tactical_slot = old_slot
+			occupant.tactical_role = TacticalData.resolve_role_for_slot(str(occupant.combat_role()), old_slot, str(occupant.role))
 			tactical_grid[old_slot] = occupant_id
 	elif not old_slot.is_empty():
 		tactical_grid.erase(old_slot)
 	fighter.tactical_slot = target_slot
+	fighter.tactical_role = TacticalData.resolve_role_for_slot(str(fighter.combat_role()), target_slot, str(fighter.role))
 	tactical_grid[target_slot] = fighter_id
 	state_changed.emit()
 	return {"ok": true, "message": "%s moves to %s." % [str(fighter.name), TacticalData.slot_label(target_slot)]}
+
+
+func put_fighter_in_slot(fighter_id: String, target_slot: String) -> Dictionary:
+	if not target_slot in TacticalData.SLOTS:
+		return {"ok": false, "message": "Invalid battle slot."}
+	var fighter = find_gladiator(fighter_id)
+	if fighter == null or not fighter.is_available():
+		return {"ok": false, "message": "That fighter is unavailable."}
+	if lineup.has(fighter_id):
+		return move_tactical_fighter(fighter_id, target_slot)
+	var occupant_id := str(tactical_grid.get(target_slot, ""))
+	if occupant_id.is_empty() and lineup.size() >= 4:
+		return {"ok": false, "message": "The starting four is full. Drop onto an occupied slot to swap."}
+	if not occupant_id.is_empty():
+		var occupant = find_gladiator(occupant_id)
+		lineup.erase(occupant_id)
+		tactical_grid.erase(target_slot)
+		if occupant != null:
+			_log("%s returns to the bench." % str(occupant.name))
+	if lineup.size() >= 4:
+		return {"ok": false, "message": "The starting four is full."}
+	fighter.ensure_tactical_defaults()
+	lineup.append(fighter_id)
+	fighter.tactical_slot = target_slot
+	fighter.tactical_role = TacticalData.resolve_role_for_slot(str(fighter.combat_role()), target_slot, str(fighter.role))
+	tactical_grid[target_slot] = fighter_id
+	state_changed.emit()
+	return {"ok": true, "message": "%s joins the %s slot." % [str(fighter.name), TacticalData.slot_label(target_slot)]}
+
+
+func bench_tactical_fighter(fighter_id: String) -> Dictionary:
+	if not lineup.has(fighter_id):
+		return {"ok": false, "message": "That fighter is already on the bench."}
+	var fighter = find_gladiator(fighter_id)
+	var slot := _slot_for_fighter(fighter_id)
+	lineup.erase(fighter_id)
+	if not slot.is_empty():
+		tactical_grid.erase(slot)
+	state_changed.emit()
+	return {"ok": true, "message": "%s moves to the bench." % (str(fighter.name) if fighter != null else "Fighter")}
 
 
 func assign_tactical_role(fighter_id: String, role_id: String) -> Dictionary:
@@ -798,6 +841,14 @@ func assign_tactical_role(fighter_id: String, role_id: String) -> Dictionary:
 	var fighter = find_gladiator(fighter_id)
 	if fighter == null:
 		return {"ok": false, "message": "That fighter is not in the camp."}
+	var row_id := TacticalData.slot_row(str(fighter.tactical_slot))
+	if not role_id in TacticalData.roles_for_row(row_id):
+		return {"ok": false, "message": "%s is a %s role; %s is in the %s." % [
+			role_id,
+			str(TacticalData.get_role(role_id).get("row", "")),
+			str(fighter.name),
+			row_id,
+		]}
 	fighter.tactical_role = role_id
 	state_changed.emit()
 	return {"ok": true, "message": "%s is now a %s." % [str(fighter.name), role_id]}

@@ -32,6 +32,18 @@ func _run() -> void:
 		quit(1)
 		return
 	engine.start()
+	var affinity_probe = engine.player_team[0]
+	var probe_role := str(affinity_probe.role_id)
+	affinity_probe.gladiator.role_affinity[probe_role] = 1
+	engine.set_player_role(str(affinity_probe.gladiator.id), probe_role)
+	var low_power := float(affinity_probe.role_power)
+	affinity_probe.gladiator.role_affinity[probe_role] = 5
+	engine.set_player_role(str(affinity_probe.gladiator.id), probe_role)
+	var high_power := float(affinity_probe.role_power)
+	if high_power <= low_power:
+		printerr("COMBAT CHECK: FAIL affinity scaling")
+		quit(1)
+		return
 	var team_state: Array = engine.get_team_state("player")
 	var role_map_ok := true
 	var lane_map_ok := true
@@ -77,6 +89,15 @@ func _run() -> void:
 	var result: Dictionary = engine.result
 	if not result.has("arena") or not result.has("crowd_favor"):
 		printerr("COMBAT CHECK: FAIL arena/favor result missing")
+		quit(1)
+		return
+	var colored_log := false
+	for event in engine.match_log:
+		if "[color=" in str(event.get("bbcode", "")) and "[b]" in str(event.get("bbcode", "")):
+			colored_log = true
+			break
+	if not colored_log:
+		printerr("COMBAT CHECK: FAIL colored BBCode log missing")
 		quit(1)
 		return
 	print("COMBAT CHECK: outcome=%s rounds=%d intensity=%d dead=%d tactic=%s arena=%s favor=%d" % [

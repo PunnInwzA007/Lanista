@@ -27,6 +27,7 @@ const STAR_WEIGHTS := {
 @export var role: String = "Viper"
 @export var tactical_role: String = ""
 @export var tactical_slot: String = ""
+@export var role_affinity: Dictionary = {}
 @export var stats: Dictionary = {}
 @export var traits: Array[String] = []
 @export var scars: Array[String] = []
@@ -141,6 +142,56 @@ func ensure_tactical_defaults() -> void:
 		tactical_role = TacticalRoles.default_role(role)
 	if tactical_slot.is_empty():
 		tactical_slot = "frontline_center"
+	ensure_role_affinity()
+	tactical_role = TacticalRoles.resolve_role_for_slot(tactical_role, tactical_slot, role)
+
+
+func ensure_role_affinity() -> void:
+	if role_affinity.size() >= TacticalRoles.ROLES.size():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash("%s|%s|%s|%d" % [id, first_name, last_name, age]))
+	var default_role := TacticalRoles.default_role(role)
+	var default_row := str(TacticalRoles.get_role(default_role).get("row", "frontline"))
+	for role_id in TacticalRoles.ROLES:
+		var role_data: Dictionary = TacticalRoles.get_role(str(role_id))
+		var score := 1 + rng.randi_range(0, 3)
+		if str(role_id) == default_role:
+			score += 1
+		if str(role_data.get("row", "")) == default_row:
+			score += 1
+		if str(role_data.get("row", "")) == "frontline" and get_stat("str") >= 55:
+			score += 1
+		if str(role_data.get("row", "")) == "midfield" and get_stat("agi") >= 55:
+			score += 1
+		if str(role_data.get("row", "")) == "backline" and get_stat("skl") >= 55:
+			score += 1
+		role_affinity[str(role_id)] = clampi(score, 1, 5)
+	var values: Array = role_affinity.values()
+	values.sort()
+	if values.is_empty():
+		return
+	if int(values[values.size() - 1]) < 5:
+		var best := TacticalRoles.default_role(role)
+		role_affinity[best] = 5
+
+
+func role_affinity_for(role_id: String) -> int:
+	ensure_role_affinity()
+	return int(role_affinity.get(role_id, 1))
+
+
+func role_affinity_stars(role_id: String) -> String:
+	var value := role_affinity_for(role_id)
+	return "★".repeat(value) + "☆".repeat(5 - value)
+
+
+func role_affinity_text() -> String:
+	ensure_role_affinity()
+	var parts: Array[String] = []
+	for role_id in TacticalRoles.ROLES:
+		parts.append("%s %s" % [str(role_id), role_affinity_stars(str(role_id))])
+	return " / ".join(parts)
 
 
 func add_injury(injury: String, recovery_days: int) -> void:

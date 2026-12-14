@@ -47,8 +47,29 @@ func _run() -> void:
 	_check(not open_slot.is_empty(), "open tactical slot")
 	var moved: Dictionary = camp.move_tactical_fighter(mover_id, open_slot)
 	_check(bool(moved.get("ok", false)), "tactical grid movement")
-	var role_result: Dictionary = camp.assign_tactical_role(mover_id, "Marksman")
-	_check(bool(role_result.get("ok", false)) and camp.find_gladiator(mover_id).combat_role() == "Marksman", "tactical role assignment")
+	var invalid_role: Dictionary = camp.assign_tactical_role(mover_id, "Marksman")
+	_check(not bool(invalid_role.get("ok", true)), "row locks invalid role")
+	var role_result: Dictionary = camp.assign_tactical_role(mover_id, "Interceptor")
+	_check(bool(role_result.get("ok", false)) and camp.find_gladiator(mover_id).combat_role() == "Interceptor", "valid row role assignment")
+	var affinity_ok := true
+	for athlete in camp.get_roster():
+		if athlete.role_affinity.size() != 9:
+			affinity_ok = false
+		for role_id in TacticalData.ROLES:
+			var affinity := athlete.role_affinity_for(str(role_id))
+			if affinity < 1 or affinity > 5:
+				affinity_ok = false
+	_check(affinity_ok, "per-gladiator role affinities")
+	var drag_camp = CampManagerScript.new(929)
+	drag_camp.seed_founding_roster()
+	var drag_reserve = drag_camp.get_roster()[4]
+	var drag_starter = drag_camp.get_roster()[0]
+	var drag_slot := str(drag_starter.tactical_slot)
+	var put_result: Dictionary = drag_camp.put_fighter_in_slot(str(drag_reserve.id), drag_slot)
+	_check(bool(put_result.get("ok", false)), "bench fighter dropped onto grid")
+	_check(drag_camp.lineup.has(str(drag_reserve.id)) and not drag_camp.lineup.has(str(drag_starter.id)), "starter swapped to bench")
+	var bench_result: Dictionary = drag_camp.bench_tactical_fighter(str(drag_reserve.id))
+	_check(bool(bench_result.get("ok", false)) and drag_camp.lineup.size() == 3, "fighter dragged off grid to bench")
 	var swap_target := str(camp.lineup[1])
 	var mover_slot := str(camp.find_gladiator(mover_id).tactical_slot)
 	var swap_before := str(camp.find_gladiator(swap_target).tactical_slot)

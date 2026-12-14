@@ -46,6 +46,7 @@ var _home_summary: VBoxContainer
 var _tactics_grid: GridContainer
 var _tactics_roles: VBoxContainer
 var _tactics_info: VBoxContainer
+var _tactics_roster: VBoxContainer
 var _tactics_selected: String = ""
 var _training_box: VBoxContainer
 var _medical_box: VBoxContainer
@@ -129,7 +130,7 @@ func _build_ui() -> void:
 	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	footer.add_child(_status_label)
-	footer.add_child(UI.label("%s  /  LANISTA" % str(_camp.house_name).to_upper(), 9, UI.DIM))
+	footer.add_child(UI.label("%s  /  LANISTA v0.2.0" % str(_camp.house_name).to_upper(), 9, UI.DIM))
 	page.add_child(footer)
 
 
@@ -410,12 +411,33 @@ func _build_tactics_section() -> Control:
 	var board_box := VBoxContainer.new()
 	board_box.add_theme_constant_override("separation", 7)
 	board_box.add_child(UI.label("3x3 BATTLE GRID", 14, UI.GOLD))
-	board_box.add_child(UI.label("Click a fighter, then an empty or occupied slot. Occupied slots swap.", 9, UI.MUTED))
+	board_box.add_child(UI.label("Drag starters between slots, drag reserves in from the bench, or drop a starter on the bench area to rotate them out.", 9, UI.MUTED))
 	_tactics_grid = GridContainer.new()
 	_tactics_grid.columns = 3
 	_tactics_grid.add_theme_constant_override("h_separation", 5)
 	_tactics_grid.add_theme_constant_override("v_separation", 5)
 	board_box.add_child(_tactics_grid)
+	var bench_drop := TacticsBenchDrop.new()
+	bench_drop.camp_screen = self
+	bench_drop.custom_minimum_size = Vector2(0, 34)
+	bench_drop.add_theme_stylebox_override("panel", UI.panel_style(UI.CARD_INNER, UI.BORDER, 6, 1))
+	var bench_label := UI.label("DROP A STARTER HERE TO BENCH", 9, UI.MUTED)
+	bench_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bench_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bench_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bench_drop.add_child(bench_label)
+	board_box.add_child(bench_drop)
+	board_box.add_child(UI.label("BENCH & RESERVES — drag onto the grid", 9, UI.WARNING))
+	var roster_scroll := ScrollContainer.new()
+	roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roster_scroll.custom_minimum_size = Vector2(0, 145)
+	roster_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI.style_scrollbar(roster_scroll.get_v_scroll_bar())
+	_tactics_roster = VBoxContainer.new()
+	_tactics_roster.add_theme_constant_override("separation", 4)
+	_tactics_roster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_scroll.add_child(_tactics_roster)
+	board_box.add_child(roster_scroll)
 	board_pad.add_child(board_box)
 	board_panel.add_child(board_pad)
 	row.add_child(board_panel)
@@ -782,37 +804,34 @@ func _refresh_tactics() -> void:
 			if not str(entry.get("fighter_id", "")).is_empty():
 				_tactics_selected = str(entry.get("fighter_id", ""))
 				break
-	var group := ButtonGroup.new()
-	group.allow_unpress = false
 	for entry in slots:
-		var button := Button.new()
-		var fighter_id := str(entry.get("fighter_id", ""))
 		var role_id := str(entry.get("role", ""))
-		button.text = "%s\n%s\n%s" % [
+		var fighter = entry.get("fighter")
+		var slot := str(entry.get("slot", ""))
+		var button := TacticsSlot.new()
+		button.camp_screen = self
+		button.slot_id = slot
+		button.text = "%s\n%s %s\n%s" % [
 			str(entry.get("name", "—")),
 			role_id if not role_id.is_empty() else "EMPTY",
-			TacticalData.slot_label(str(entry.get("slot", ""))),
+			str(fighter.role_affinity_stars(role_id)) if fighter != null and not role_id.is_empty() else "",
+			TacticalData.slot_label(slot),
 		]
-		button.toggle_mode = true
-		button.button_group = group
 		button.custom_minimum_size = Vector2(108, 70)
 		button.focus_mode = Control.FOCUS_ALL
 		button.add_theme_font_size_override("font_size", 8)
-		button.set_pressed_no_signal(not fighter_id.is_empty() and fighter_id == _tactics_selected)
-		button.disabled = fighter_id.is_empty() and _tactics_selected.is_empty()
-		var slot := str(entry.get("slot", ""))
-		button.tooltip_text = "%s\n%s\nClick to select, or move the selected fighter here." % [
+		button.tooltip_text = "%s\nDrag a starter or bench fighter here.\n%s" % [
 			TacticalData.slot_label(slot),
 			role_id if not role_id.is_empty() else "Empty slot",
 		]
-		button.pressed.connect(_on_tactics_slot.bind(slot))
+		button.pressed.connect(_select_tactical_slot.bind(slot))
 		UI.style_region_button(button)
 		_tactics_grid.add_child(button)
 
 	UI.clear_children(_tactics_info)
 	var selected = _camp.find_gladiator(_tactics_selected)
 	if selected != null:
-		_tactics_info.add_child(UI.label("%s  /  %s" % [str(selected.name), selected.combat_role()], 11, UI.TEXT))
+		_tactics_info.add_child(UI.label("%s  /  %s %s" % [str(selected.name), selected.combat_role(), selected.role_affinity_stars(selected.combat_role())], 11, UI.TEXT))
 		_tactics_info.add_child(UI.label("Class: %s  /  %s  /  %s" % [
 			str(selected.role), selected.fatigue_badge(), TacticalData.slot_label(str(selected.tactical_slot))
 		], 9, UI.MUTED))
@@ -828,20 +847,23 @@ func _refresh_tactics() -> void:
 
 	UI.clear_children(_tactics_roles)
 	var current_role: String = selected.combat_role() if selected != null else ""
-	for row_id in TacticalData.ROWS:
-		_tactics_roles.add_child(UI.label(str(TacticalData.ROW_LABELS.get(row_id, row_id)).to_upper(), 9, UI.WARNING))
+	if selected != null:
+		var selected_row := TacticalData.slot_row(str(selected.tactical_slot))
+		_tactics_roles.add_child(UI.label("ROW LOCKED: %s — only %s roles are valid." % [
+			str(TacticalData.ROW_LABELS.get(selected_row, selected_row)).to_upper(),
+			str(TacticalData.ROW_LABELS.get(selected_row, selected_row)),
+		], 9, UI.WARNING))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
-		for role_id in TacticalData.roles_for_row(row_id):
+		for role_id in TacticalData.roles_for_row(selected_row):
 			var role_button := Button.new()
-			role_button.text = str(role_id)
+			role_button.text = "%s %s" % [str(role_id), selected.role_affinity_stars(str(role_id))]
 			role_button.toggle_mode = true
-			role_button.custom_minimum_size = Vector2(0, 26)
+			role_button.custom_minimum_size = Vector2(0, 27)
 			role_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			role_button.add_theme_font_size_override("font_size", 8)
-			role_button.tooltip_text = TacticalData.role_tooltip(str(role_id))
+			role_button.tooltip_text = TacticalData.role_tooltip(str(role_id)) + "\nAffinity: %s" % selected.role_affinity_stars(str(role_id))
 			role_button.set_pressed_no_signal(str(role_id) == current_role)
-			role_button.disabled = selected == null
 			role_button.pressed.connect(_on_tactics_role.bind(str(role_id)))
 			UI.style_region_button(role_button)
 			row.add_child(role_button)
@@ -864,6 +886,27 @@ func _refresh_tactics() -> void:
 		UI.style_region_button(plan_button)
 		posture_row.add_child(plan_button)
 	_tactics_roles.add_child(posture_row)
+
+	UI.clear_children(_tactics_roster)
+	for athlete in _camp.get_roster():
+		var source := FighterDragSource.new()
+		source.camp_screen = self
+		source.fighter_id = str(athlete.id)
+		source.origin = "roster"
+		source.text = "%s  /  %s %s  /  %s" % [
+			str(athlete.name),
+			athlete.combat_role(),
+			athlete.role_affinity_stars(athlete.combat_role()),
+			"LINEUP" if _camp.lineup.has(str(athlete.id)) else "BENCH",
+		]
+		source.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		source.custom_minimum_size = Vector2(0, 30)
+		source.add_theme_font_size_override("font_size", 8)
+		source.tooltip_text = Tips.fighter(athlete)
+		source.disabled = not athlete.is_available() and not _camp.lineup.has(str(athlete.id))
+		source.pressed.connect(_select_tactical_fighter.bind(str(athlete.id)))
+		UI.style_region_button(source)
+		_tactics_roster.add_child(source)
 
 
 func _refresh_training() -> void:
@@ -1077,14 +1120,13 @@ func _refresh_roster() -> void:
 		elif fighter.is_fatigue_blocked():
 			service = "REST REQUIRED"
 		var button := Button.new()
-		button.text = "%s, %d\n%s  /  %s  /  %s  /  TOTAL %d  /  %s" % [
+		button.text = "%s, %d\n%s %s  /  %s  /  %s" % [
 			str(fighter.name),
 			fighter.age,
 			str(fighter.role),
+			fighter.role_affinity_stars(fighter.combat_role()),
 			service,
 			fighter.fatigue_badge(),
-			fighter.stat_total(),
-			fighter.star_text(),
 		]
 		button.tooltip_text = Tips.fighter(fighter)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1136,10 +1178,23 @@ func _refresh_detail() -> void:
 		upgrade_button.add_theme_color_override("font_color", UI.GOLD)
 		header.add_child(upgrade_button)
 	_detail_body.add_child(header)
-	_detail_body.add_child(UI.label("ROLE: %s  /  SLOT: %s" % [
+	_detail_body.add_child(UI.label("ROLE: %s %s  /  SLOT: %s" % [
 		fighter.combat_role(),
+		fighter.role_affinity_stars(fighter.combat_role()),
 		TacticalData.slot_label(str(fighter.tactical_slot)),
 	], 10, UI.GOLD))
+	_detail_body.add_child(UI.label("ROLE AFFINITIES", 8, UI.DIM))
+	for row_id in TacticalData.ROWS:
+		var parts: Array[String] = []
+		for role_id in TacticalData.roles_for_row(row_id):
+			parts.append("%s %s" % [str(role_id), fighter.role_affinity_stars(str(role_id))])
+		var row_label := UI.label("%s: %s" % [
+			str(TacticalData.ROW_LABELS.get(row_id, row_id)).to_upper(),
+			"  ·  ".join(parts),
+		], 8, UI.MUTED)
+		row_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row_label.tooltip_text = TacticalData.role_tooltip(str(fighter.combat_role()))
+		_detail_body.add_child(row_label)
 	_detail_body.add_child(UI.label("%s  /  %s  /  FATIGUE %d (%s)  /  EXP %d/100  /  PTS %d" % [
 		RegionsData.region_name(str(fighter.region)),
 		"INJURED %dD" % fighter.injury_days if fighter.injury_days > 0 else "READY",
@@ -1290,7 +1345,13 @@ func _refresh_lineup() -> void:
 			elif fighter.fatigue_state() == "Tired":
 				name_label.add_theme_color_override("font_color", UI.GOLD)
 			info.add_child(name_label)
-			info.add_child(UI.label("%s · %s · %d · %s" % [fighter.combat_role(), condition, fighter.stat_total(), fighter.star_text()], 8, UI.MUTED))
+			info.add_child(UI.label("%s %s · %s · %d · %s" % [
+				fighter.combat_role(),
+				fighter.role_affinity_stars(fighter.combat_role()),
+				condition,
+				fighter.stat_total(),
+				fighter.star_text(),
+			], 8, UI.MUTED))
 			hbox.add_child(info)
 		else:
 			var empty := UI.label("EMPTY", 10, UI.MUTED)
@@ -1423,7 +1484,16 @@ func _refresh_tournament() -> void:
 func _refresh_log() -> void:
 	_log_label.clear()
 	for line in _camp.recent_log(6):
-		_log_label.append_text("[color=#%s]%s[/color]\n" % [UI.MUTED.to_html(false), str(line)])
+		var raw := str(line)
+		var split_index := raw.find("] ")
+		if raw.begins_with("[") and split_index > 0:
+			_log_label.append_text("[color=#%s][b]%s[/b][/color]  %s\n" % [
+				UI.GOLD.to_html(false),
+				raw.substr(0, split_index + 1),
+				raw.substr(split_index + 2),
+			])
+		else:
+			_log_label.append_text("[color=#%s]%s[/color]\n" % [UI.MUTED.to_html(false), raw])
 
 
 func _refresh_memorial() -> void:
@@ -1549,15 +1619,76 @@ func _empty_state(title: String, hint: String) -> Control:
 	return panel
 
 
-func _on_tactics_slot(slot: String) -> void:
-	if _tactics_selected.is_empty():
-		var occupant := str(_camp.tactical_grid.get(slot, ""))
-		if not occupant.is_empty():
-			_tactics_selected = occupant
-			_refresh_tactics()
+func _select_tactical_slot(slot: String) -> void:
+	var occupant := str(_camp.tactical_grid.get(slot, ""))
+	if occupant.is_empty():
 		return
-	var result: Dictionary = _camp.move_tactical_fighter(_tactics_selected, slot)
+	_tactics_selected = occupant
+	_refresh_tactics()
+
+
+func _select_tactical_fighter(fighter_id: String) -> void:
+	if not _camp.lineup.has(fighter_id):
+		_set_status("Drag a bench fighter onto the grid to activate them.", "warning")
+		return
+	_tactics_selected = fighter_id
+	_refresh_tactics()
+
+
+func get_slot_fighter(slot: String) -> String:
+	return str(_camp.tactical_grid.get(slot, ""))
+
+
+func make_drag_preview(fighter_id: String, source_slot: String = "") -> Control:
+	var fighter = _camp.find_gladiator(fighter_id)
+	var panel := UI.panel(UI.GOLD, UI.GOLD_BRIGHT, 6, 1)
+	panel.custom_minimum_size = Vector2(180, 50)
+	var pad := UI.padding(8, 5)
+	var label := UI.label("%s\n%s %s" % [
+		str(fighter.name) if fighter != null else "Fighter",
+		str(fighter.combat_role()) if fighter != null else "",
+		str(fighter.role_affinity_stars(fighter.combat_role())) if fighter != null else "",
+	], 9, UI.BG)
+	pad.add_child(label)
+	panel.add_child(pad)
+	return panel
+
+
+func can_drop_to_slot(data, slot: String) -> bool:
+	if not data is Dictionary or str(data.get("kind", "")) != "fighter":
+		return false
+	var fighter_id := str(data.get("fighter_id", ""))
+	var fighter = _camp.find_gladiator(fighter_id)
+	if fighter == null or not fighter.is_available():
+		return false
+	if str(data.get("origin", "")) == "roster" and not _camp.lineup.has(fighter_id):
+		if str(_camp.tactical_grid.get(slot, "")).is_empty() and _camp.lineup.size() >= 4:
+			return false
+	return true
+
+
+func on_tactics_drop(data, slot: String) -> void:
+	if not data is Dictionary:
+		return
+	var fighter_id := str(data.get("fighter_id", ""))
+	var result: Dictionary
+	if str(data.get("origin", "")) == "slot":
+		result = _camp.move_tactical_fighter(fighter_id, slot)
+	else:
+		result = _camp.put_fighter_in_slot(fighter_id, slot)
 	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	if bool(result.get("ok", false)):
+		_tactics_selected = fighter_id
+	_refresh_all()
+
+
+func on_tactics_bench_drop(data) -> void:
+	if not data is Dictionary or str(data.get("origin", "")) != "slot":
+		return
+	var fighter_id := str(data.get("fighter_id", ""))
+	var result: Dictionary = _camp.bench_tactical_fighter(fighter_id)
+	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
+	_tactics_selected = ""
 	_refresh_all()
 
 

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CombatEngineScript := preload("res://scripts/combat_engine.gd")
+const TacticalData := preload("res://scripts/tactical_roles.gd")
 
 var _failures: Array[String] = []
 
@@ -39,11 +40,20 @@ func _run() -> void:
 		await process_frame
 		var tactics_grid = camp_scene.get("_tactics_grid")
 		_expect(tactics_grid != null and tactics_grid.get_child_count() == 9, "3x3 tactics grid")
+		_expect(camp_scene.get("_tactics_roster").get_child_count() == camp.get_roster().size(), "tactics bench roster")
 		var tactics_selected = camp_scene.get("_tactics_selected")
 		if not str(tactics_selected).is_empty():
-			camp_scene._on_tactics_role("Warden")
+			var selected_fighter = camp.find_gladiator(str(tactics_selected))
+			var selected_row := TacticalData.slot_row(str(selected_fighter.tactical_slot))
+			var row_roles := TacticalData.roles_for_row(selected_row)
+			_expect(row_roles.size() == 3, "row-locked role options")
+			_expect(not selected_fighter.role_affinity_stars(selected_fighter.combat_role()).is_empty(), "role affinity stars")
+			var drag_data := {"kind": "fighter", "fighter_id": str(selected_fighter.id), "origin": "slot", "slot": str(selected_fighter.tactical_slot)}
+			_expect(camp_scene.can_drop_to_slot(drag_data, "backline_right"), "drag drop validation")
+			var target_role := str(row_roles[row_roles.size() - 1])
+			camp_scene._on_tactics_role(target_role)
 			await process_frame
-			_expect(camp.find_gladiator(str(tactics_selected)).combat_role() == "Warden", "role button updates fighter")
+			_expect(camp.find_gladiator(str(tactics_selected)).combat_role() == target_role, "role button updates fighter")
 	var scouting_nav := _find_button("SCOUTING & TRANSFERS")
 	_expect(scouting_nav != null, "sidebar scouting navigation")
 	if scouting_nav != null:

@@ -18,6 +18,13 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	await _capture("start_menu")
+	var version_found := false
+	for node in menu.find_children("*", "Label", true, false):
+		var label := node as Label
+		if label != null and "v0.2.0" in label.text:
+			version_found = true
+			break
+	_expect(version_found, "v0.2.0 version shown")
 
 	var name_edit: LineEdit = null
 	for node in menu.find_children("*", "LineEdit", true, false):

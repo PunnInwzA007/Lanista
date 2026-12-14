@@ -37,7 +37,7 @@ func _build_ui() -> void:
 	var title := UI.label("LANISTA", 46, UI.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
-	var subtitle := UI.label("FOUND A LUDUS  /  A NEW CAMPAIGN", 11, UI.MUTED)
+	var subtitle := UI.label("FOUND A LUDUS  /  A NEW CAMPAIGN  /  v0.2.0", 11, UI.MUTED)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(subtitle)
 	column.add_child(UI.divider())
