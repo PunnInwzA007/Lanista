@@ -1,0 +1,116 @@
+# Lanista
+
+Lanista is a single-player ludus (gladiator school) management game built in Godot. You found a house, manage a roster through training, injuries, scouting, and transfers, then send four gladiators into round-based 4v4 auto-battles on an arena circuit.
+
+The project is at version **0.2.0**.
+
+## Gameplay
+
+### Campaign setup
+
+Choose a ludus name, a starting treasury (**Scavenger** 250G, **Standard** 500G, or **Patron-Backed** 900G), and a starting squad tier (**Rookies**, **Seasoned**, or **Veterans**). Each campaign opens with eight gladiators: four starters and four reserves.
+
+### Camp management
+
+- Scout six regions — Rome, Britain, Siam, Africa, Germania, and the Middle East. Each region has its own names, appearance options, histories, favored traits, and favored classes.
+- Hire and upgrade a scout network from level 1 to 5. Higher levels return more prospects and cap prospect quality (up to 5★ at level 5). Scout reports expire after three days by default.
+- Sign recruits, buy from the rival-house transfer market, or list reserves with a custom asking price and accept or reject incoming offers.
+- Train five stats (`STR`, `AGI`, `VIT`, `SKL`, `MOR`), rest to recover fatigue and injuries, and spend EXP upgrade points manually.
+- Upgrade four facilities — Training Yard, Infirmary, Scout Hall, and Market Contacts — each up to level 3.
+- Follow a calendar of scheduled arena offers, enter three tournament tiers (Bronze Pit, Marble League, Imperial Games), and track season standings against eight rival houses.
+- Manage fatigue, injuries, morale, traits, scars, fighter relationships, and a memorial for fallen gladiators. Advancing a day charges no upkeep.
+
+### Tactics
+
+- Battles use a 3x3 grid: frontline, midfield, and backline rows over left, center, and right lanes.
+- Nine tactical roles are locked to their rows:
+  - **Frontline:** Breaker, Bulwark, Interceptor
+  - **Midfield:** Duelist, Flanker, Skirmisher
+  - **Backline:** Aegis, Marksman, Warden
+- Gladiators have one of four background classes — Iron Wall, Reaper, Viper, or Harrier — and a 1–5 star affinity for each tactical role.
+- In camp, drag starters between slots, drag reserves onto the grid, or drag a starter to the bench to set the starting four.
+- Choose one of five postures (Balanced, All-Out Offense, Iron Guard, Dirty Tricks, Flank & Blitz). Formation, roles, and posture can be changed during a match.
+
+### Combat
+
+- A 4v4 auto-battler runs for at most six rounds of 30 seconds each. If both sides still have fighters after the final round, the side with the higher remaining team HP ratio wins on points.
+- Each bout has one of five arena conditions. Crowd favor, crowd intensity, guards, crits, bleeding, role peaks, traits, morale, fatigue, and Rome's formation bonus all affect the fight.
+- Match speed is adjustable between `x0` (pause), `x1`, `x2`, `x5`, and `x10`.
+- Surrender ends a bout as a loss. Crowd intensity determines whether the crowd turns thumbs up (all four deployed fighters survive) or thumbs down (all four die). A normal defeat does not trigger the thumb roll.
+- Bouts award purses and reputation, add fatigue and injuries, grant EXP and upgrade points, update circuit standings and rivalries, and advance the calendar.
+
+## Getting started
+
+Lanista requires **Godot 4.7** (the project declares the 4.7 feature set and was verified with 4.7.2). It has no third-party dependencies or asset packs.
+
+Run from the project root:
+
+```sh
+godot --path .
+```
+
+Alternatively, open `project.godot` in the Godot editor and press F5. The main scene is `scenes/start_menu.tscn`.
+
+The interface is mouse-driven. Press **F11** to toggle fullscreen.
+
+Campaign progress is held in memory by the `GameState` autoload for the current session; there is no save/load system, so closing the game discards the campaign.
+
+## Tests
+
+The test scripts extend `SceneTree` and can be run from the project root:
+
+```sh
+godot --headless --path . --script res://tests/camp_smoke.gd
+godot --headless --path . --script res://tests/combat_smoke.gd
+godot --headless --path . --script res://tests/phase1_smoke.gd
+godot --headless --path . --script res://tests/start_menu_smoke.gd
+godot --headless --path . --script res://tests/ui_smoke.gd
+godot --headless --path . --script res://tests/upgrade_ui_smoke.gd
+godot --headless --path . --script res://tests/responsive_check.gd
+```
+
+| Script | Focus |
+| --- | --- |
+| `camp_smoke.gd` | Campaign setup, roster and lineup, tactical grid, scouting, transfers, facilities, calendar, and match resolution |
+| `combat_smoke.gd` | Combat setup, live tactics and formation, role affinity, surrender, crowd favor, and arena conditions |
+| `phase1_smoke.gd` | Region catalogs, scout generation, and the standalone scouting scene |
+| `start_menu_smoke.gd` | Campaign setup flow and campaign bootstrap |
+| `ui_smoke.gd` | Camp sections, tactics grid and drop validation, scouting and transfer UI, match flow, summary overlay, and surrender |
+| `upgrade_ui_smoke.gd` | Manual EXP upgrade popup |
+| `responsive_check.gd` | Window-size and screenshot probe; run it windowed to exercise real resizing and capture images |
+
+All seven scripts exited with status 0 under Godot 4.7.2 in headless mode. The responsive probe uses the dummy display in headless mode, so its window-size changes are not meaningful there.
+
+## Project structure
+
+```text
+project.godot              Godot project configuration and autoload
+data/
+  regions.gd               Regional name, appearance, history, trait, and class data
+scenes/
+  start_menu.tscn/.gd      New-campaign setup (main scene)
+  camp_screen.tscn/.gd     Camp, squad, tactics, training, scouting, and schedule UI
+  match_3col.tscn/.gd      Live match UI and pacing
+  scout_test.tscn/.gd      Standalone Phase 1 scouting bench
+scripts/
+  game_state.gd            Autoload holding the current campaign
+  camp_manager.gd          Economy, roster, progression, calendar, transfers, and results
+  combat_engine.gd         4v4 auto-battle simulation
+  gladiator.gd             Gladiator data, stats, fatigue, injuries, and stars
+  scout_manager.gd         Recruit generation and roster membership
+  tactical_roles.gd        3x3 grid and nine row-locked tactical roles
+  tactics.gd               Five battle postures
+  arena_conditions.gd      Arena modifiers
+  rival_houses.gd          Rival ludus houses
+  facilities.gd            Facility definitions and costs
+  start_menu.gd            Campaign setup logic
+  scout_test.gd            Standalone scouting bench logic
+  ui_kit.gd, tooltips.gd   Shared UI styling and rules text
+  match_fx.gd              Match visual effects
+  fighter_drag_source.gd, tactics_slot.gd, tactics_bench_drop.gd
+                           Drag-and-drop support for the tactics grid
+tests/                     Headless SceneTree checks
+icon.svg                   Project icon
+```
+
+The `.tscn` files are minimal scene wrappers; most interface layout is constructed in the corresponding `.gd` scripts.
