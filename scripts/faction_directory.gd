@@ -6,12 +6,14 @@ const RegionsData := preload("res://data/regions.gd")
 const HousesData := preload("res://scripts/rival_houses.gd")
 
 var _houses: Array
+var _fallen: Array
 var _picker: OptionButton
 var _details: RichTextLabel
 
 
-func _init(houses: Array) -> void:
+func _init(houses: Array, fallen: Array = []) -> void:
 	_houses = houses
+	_fallen = fallen
 	name = "FactionDirectory"
 	title = "Factions & Regions"
 	exclusive = true
@@ -110,4 +112,7 @@ func _show_house(house: Dictionary) -> void:
 		lines.append("%s %s  ·  %s  ·  %s" % [
 			fighter["first_name"], fighter["last_name"], fighter["role"], assignment,
 		])
+	for entry in _fallen:
+		if entry["house_id"] == house["id"]:
+			lines.append("%s  ·  Deceased on day %d" % [entry["name"], entry["day"]])
 	_details.text = "\n".join(lines)

@@ -21,6 +21,8 @@ func _run() -> void:
 	_expect(state.start_new_campaign("Second House", "standard", "rookies", 8765), "found a second campaign")
 	var second: CampManager = state.camp
 	var baseline := HousesData.new_campaign_houses()
+	for house in baseline:
+		_expect(house["roster"].size() >= 8, "every initial house fields at least eight fighters")
 	var installed := DirAccess.get_files_at("res://data/initial")
 	_expect(installed == PackedStringArray(["initial_database.json"]), "only the canonical baseline file is shipped")
 	var raw: Variant = JSON.parse_string(FileAccess.get_file_as_string(InitialDatabase.PATH))
@@ -56,6 +58,7 @@ func _run() -> void:
 	_check_scouting(seasoned, second)
 	_check_save_compatibility(state, first)
 	_check_reserve_transfer(state)
+	await _check_rival_losses(state)
 
 	var screen := load("res://scenes/camp_screen.tscn").instantiate() as Control
 	state.camp = first
@@ -192,6 +195,7 @@ func _check_reserve_transfer(state: Node) -> void:
 	var reserve_id: String = listing["reserve_id"]
 	var market_id: String = listing["gladiator"].id
 	var price: int = listing["price"]
+	camp.get_rival_house(house_id)["roster"].resize(5)
 	camp.gold = price - 1
 	_expect(not camp.buy_market_gladiator(market_id)["ok"] and camp.rival_reserve_index(house_id, reserve_id) >= 0,
 		"failed purchase keeps ownership")
@@ -217,6 +221,66 @@ func _check_reserve_transfer(state: Node) -> void:
 			and restored_camp.find_gladiator(market_id) != null, "save preserves sole player ownership")
 	var fresh := CampManager.new(4321)
 	_expect(fresh.rival_reserve_index(house_id, reserve_id) >= 0, "transfer does not mutate the installed baseline")
+
+
+func _check_rival_losses(state: Node) -> void:
+	var camp := CampManager.new(5678)
+	camp.start_campaign("Arena Test", "patron", "rookies")
+	var event := camp.event_on_day(1)
+	_expect(camp.accept_calendar_event(event["id"])["ok"], "prepare a scheduled rival bout")
+	var bout := camp.pending_match
+	var house_id: String = bout["house_id"]
+	var roster: Array = camp.get_rival_house(house_id)["roster"]
+	var original_ids: Array = roster.map(func(row): return row["id"])
+	var enemy: Gladiator = bout["enemy"][0]
+	var engine := preload("res://scripts/combat_engine.gd").new()
+	_expect(engine.setup(bout["player"], bout["enemy"], bout["enemy_name"], bout["arena"]), "assemble combat")
+	engine.start()
+	engine.enemy_team[0].alive = false
+	engine._finish("victory", true)
+	camp.resolve_match(engine.result)
+	_expect(camp.get_rival_fallen(house_id).size() == 1 and camp.get_rival_fallen(house_id)[0]["id"] == enemy.id,
+		"combat casualty is recorded against the original rival ID")
+	_expect(roster.size() == original_ids.size() and roster[0]["id"] == original_ids[4],
+		"promote the first reserve and restore squad size with a recruit")
+	_expect(roster.back()["id"] not in original_ids, "replacement has a new persistent ID")
+	var recruit_id: String = roster.back()["id"]
+	_expect(camp.pending_match.get("enemy", []).all(func(fighter): return fighter.id != enemy.id),
+		"next bout excludes the deceased starter")
+	camp.advance_day()
+	camp.advance_day()
+	var store: Store = state.saves
+	_expect(store.save_slot("rival-death", camp)["ok"], "save campaign after rival death and replenishment")
+	var restored := store.load_slot("rival-death")
+	_expect(restored["ok"], "reload campaign after rival death")
+	if not restored["ok"]:
+		return
+	var loaded: CampManager = restored["camp"]
+	var living: Array = loaded.get_rival_house(house_id)["roster"]
+	_expect(living.all(func(row): return row["id"] != enemy.id) and living.back()["id"] == recruit_id,
+		"loaded roster excludes the dead and preserves the recruit")
+	_expect(loaded.get_rival_fallen(house_id).size() == 1, "rival casualty archive survives save/load")
+
+	var inspector := preload("res://scripts/rival_inspector.gd").new(loaded.get_rival_house(house_id), loaded.get_rival_fallen(house_id))
+	root.add_child(inspector)
+	var memorial_visible := false
+	for label: Label in inspector.find_children("*", "Label", true, false):
+		if enemy.name in label.text and "Deceased" in label.text:
+			memorial_visible = true
+	_expect(memorial_visible, "Circuit inspector marks the rival as deceased")
+	inspector.queue_free()
+	var directory := preload("res://scripts/faction_directory.gd").new(loaded.rival_houses, loaded.rival_fallen)
+	root.add_child(directory)
+	var picker := directory.find_child("FactionPicker", true, false) as OptionButton
+	for index in picker.item_count:
+		var entry: Variant = picker.get_item_metadata(index)
+		if entry is Dictionary and entry["id"] == house_id:
+			picker.item_selected.emit(index)
+			break
+	var details := directory.find_child("FactionDetails", true, false) as RichTextLabel
+	_expect(enemy.name + "  ·  Deceased" in details.text, "Faction Directory displays the recorded death")
+	directory.queue_free()
+	await process_frame
 
 
 func _check_directory(screen: Control, camp: CampManager) -> void:

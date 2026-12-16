@@ -97,6 +97,7 @@ const TOURNAMENTS := [
 ]
 
 var scout
+var rival_fallen: Array[Dictionary] = []
 var rival_houses: Array = HousesData.new_campaign_houses()
 var gold: int = STARTING_GOLD
 var reputation: int = STARTING_REPUTATION
@@ -1371,7 +1372,7 @@ func _generate_enemies(house: Dictionary, strength: float) -> Array[Gladiator]:
 	var roster: Array = house["roster"]
 	var multiplier := strength * float(house["strength"])
 	for index in HousesData.STARTER_COUNT:
-		var enemy := HousesData.make_fighter(roster[index], "opp_%d_%d" % [_enemy_serial, index])
+		var enemy := HousesData.make_fighter(roster[index], roster[index]["id"])
 		for stat_id in Gladiator.STAT_KEYS:
 			enemy.stats[stat_id] = clampi(roundi(enemy.get_stat(stat_id) * multiplier), 5, 96)
 		enemy.add_history("Entered the arena circuit with %s." % house["name"])
@@ -1380,10 +1381,60 @@ func _generate_enemies(house: Dictionary, strength: float) -> Array[Gladiator]:
 	return result
 
 
+func get_rival_fallen(house_id: String) -> Array:
+	return rival_fallen.filter(func(row): return row["house_id"] == house_id)
+
+
+func _resolve_rival_deaths(house_id: String, dead_ids: Array) -> void:
+	if dead_ids.is_empty():
+		return
+	var house := get_rival_house(house_id)
+	if house.is_empty():
+		return
+	var roster: Array = house["roster"]
+	var deployed: Array = pending_match.get("enemy", [])
+	for index in mini(HousesData.STARTER_COUNT, deployed.size()):
+		var enemy: Gladiator = deployed[index]
+		if enemy.id not in dead_ids:
+			continue
+		var starter: Dictionary = roster[index]
+		# Older prepared bouts used temporary IDs. Match those only when the
+		# original fighter at that position also matches the prepared card.
+		if enemy.id != starter["id"] and not (enemy.id.begins_with("opp_") and
+				enemy.first_name == starter["first_name"] and enemy.last_name == starter["last_name"] and
+				enemy.region == starter["region"]):
+			continue
+		rival_fallen.append({"id": starter["id"], "house_id": house_id, "name": enemy.name,
+			"day": day, "cause": "Killed in the arena"})
+		_log("%s of %s fell in the arena." % [enemy.name, house["name"]])
+
+		var recruit_scout := ScoutManagerScript.new(_rng.randi_range(1, 2147483647))
+		recruit_scout.select_region(house["region"])
+		var recruit: Gladiator = recruit_scout.scout(1)[0]
+		recruit.id = "rival_circuit_%d_%d" % [_enemy_serial, index]
+		recruit.ensure_role_affinity()
+		var recruit_row := {
+			"id": recruit.id, "first_name": recruit.first_name, "last_name": recruit.last_name,
+			"region": recruit.region, "age": recruit.age, "role": recruit.role, "stats": recruit.stats,
+			"appearance": recruit.appearance, "traits": recruit.traits, "role_affinity": recruit.role_affinity,
+			"tactical_slot": "", "tactical_role": TacticalData.default_role(recruit.role),
+		}
+		roster.append(recruit_row)
+		var replacement: Dictionary = roster.pop_at(HousesData.STARTER_COUNT)
+		var replacement_id: String = replacement["id"]
+		transfer_market = transfer_market.filter(func(row): return row.get("reserve_id", "") != replacement_id)
+		replacement["tactical_slot"] = starter["tactical_slot"]
+		replacement["tactical_role"] = TacticalData.resolve_role_for_slot(
+			replacement["tactical_role"], replacement["tactical_slot"], replacement["role"])
+		roster[index] = replacement
+		_log("%s recruited %s." % [house["name"], recruit.name])
+
+
 func resolve_match(combat_result: Dictionary) -> Dictionary:
 	var won := bool(combat_result.get("player_won", false))
 	var event_id := str(tournament.get("event_id", ""))
 	var opponent_house_id := str(pending_match.get("house_id", ""))
+	_resolve_rival_deaths(opponent_house_id, combat_result.get("enemy_dead_ids", []))
 	var opponent_house_name := str(pending_match.get("house_name", combat_result.get("enemy_name", "")))
 	var arena: Dictionary = pending_match.get("arena", {})
 	var rivalry_before := 0

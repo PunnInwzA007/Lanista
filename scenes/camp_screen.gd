@@ -646,7 +646,7 @@ func _build_handbook_section() -> Control:
 
 
 func _open_faction_directory() -> void:
-	var directory := preload("res://scripts/faction_directory.gd").new(_camp.rival_houses)
+	var directory := preload("res://scripts/faction_directory.gd").new(_camp.rival_houses, _camp.rival_fallen)
 	add_child(directory)
 	directory.popup_centered(Vector2i(620, 450))
 
@@ -1132,7 +1132,7 @@ func _open_rival_inspector(house_id: String) -> void:
 		return
 	if is_instance_valid(_circuit_popup):
 		_circuit_popup.hide()
-	var inspector := preload("res://scripts/rival_inspector.gd").new(house)
+	var inspector := preload("res://scripts/rival_inspector.gd").new(house, _camp.get_rival_fallen(house_id))
 	add_child(inspector)
 	inspector.popup_centered(Vector2i(930, 568))
 

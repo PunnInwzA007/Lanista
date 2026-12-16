@@ -61,11 +61,11 @@ Use **Main Menu** in camp to save and return to the title, leave without saving,
 
 ## Initial database
 
-The game reads `data/initial/initial_database.json` once per launch. Schema version 2 separates `regions`, `houses`, and `gladiators` from `house_rosters`. Region IDs link houses and gladiators to regional catalogs. Roster rows link a house ID and a gladiator ID to starter/reserve status, a tactical role, and a slot for starters. The loader validates these links before building the campaign's squads.
+The game reads `data/initial/initial_database.json` once per launch. Schema version 2 separates `regions`, `houses`, and `gladiators` from `house_rosters`. Region IDs link houses and gladiators to regional catalogs. Roster rows link a house ID and a gladiator ID to starter/reserve status, a tactical role, and a slot for starters. The loader validates these links before building the campaign's squads. Each shipped rival house opens with four starters and four reserves.
 
 New campaigns copy the installed rival baseline. Existing saves that contain a baseline continue using their saved copy. Older v0.2.x slots without a stored baseline use the installed one for future rivals and keep any bout already prepared. To edit or replace the baseline, preserve region and house IDs for campaign continuity and restart the game. When exporting, include `data/initial/initial_database.json` in the export preset's non-resource file filter.
 
-In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad. In **Schedule & Circuit → Arena Circuit / Season Standings**, select a rival name to see its starters, reserves, stats, baseline condition, and opening 3×3 formation.
+In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad. In **Schedule & Circuit → Arena Circuit / Season Standings**, select a rival name to see its starters, reserves, stats, baseline condition, and opening 3×3 formation. Rival arena deaths are recorded separately from the living squad. The house promotes a reserve where available and recruits to replace each casualty.
 
 ## Tests
 

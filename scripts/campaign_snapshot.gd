@@ -46,6 +46,7 @@ const BRACKET := {"tier_index": 0, "tier_name": "", "round": 0, "rounds": 0, "en
 const BOUT := {"tier_index": 0, "tier_name": "", "round": 0, "rounds": 0, "purse": 0,
 	"enemy_name": "", "house_id": "", "house_name": "", "house_color": "", "arena": ARENA,
 	"player": [""], "enemy": [FIGHTER_FIELDS]}
+const RIVAL_DEATH := {"id": "", "house_id": "", "name": "", "day": 0, "cause": ""}
 const MARKET := {"price": 0, "house_id": "", "house_name": "", "house_color": "",
 	"gladiator": FIGHTER_FIELDS}
 
@@ -55,6 +56,7 @@ static func encode(camp: Camp) -> Dictionary:
 	data["last_match_summary"] = camp.last_match_summary
 	data["calendar"] = camp.calendar
 	data["rival_transfer_links"] = true
+	data["rival_fallen"] = camp.rival_fallen
 	data["rival_baseline"] = Camp.HousesData.split_baseline(camp.rival_houses)
 	data["tournament"] = camp.tournament
 	data["rng_state"] = str(camp._rng.state)
@@ -135,6 +137,10 @@ static func decode(data: Variant) -> Camp:
 		camp.rival_houses = data["rival_houses"].duplicate(true)
 	if camp.rival_houses.is_empty():
 		return null
+	var rival_fallen: Variant = data.get("rival_fallen", [])
+	if not _matches(rival_fallen, [RIVAL_DEATH]):
+		return null
+	camp.rival_fallen.assign(_convert(rival_fallen, [RIVAL_DEATH]))
 	_restore(camp, data, CAMPAIGN_FIELDS)
 	camp.calendar.assign(_convert(data["calendar"], [EVENT]))
 	camp.tournament = _convert(bracket, BRACKET)

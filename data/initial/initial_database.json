@@ -2018,6 +2018,846 @@
         "hair_style": "wavy"
       },
       "region_id": "middle_east"
+    },
+    "rival_crimson_pack_06": {
+      "id": "rival_crimson_pack_06",
+      "first_name": "Amanitore",
+      "last_name": "Merotic",
+      "age": 21,
+      "role": "Reaper",
+      "stats": {
+        "str": 56,
+        "agi": 45,
+        "vit": 57,
+        "skl": 48,
+        "mor": 51
+      },
+      "role_affinity": {
+        "Breaker": 5,
+        "Bulwark": 3,
+        "Interceptor": 3,
+        "Duelist": 1,
+        "Flanker": 2,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Powerful",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "dark",
+        "hair_color": "black",
+        "hair_style": "curly"
+      },
+      "region_id": "africa"
+    },
+    "rival_crimson_pack_07": {
+      "id": "rival_crimson_pack_07",
+      "first_name": "Ezana",
+      "last_name": "Napatan",
+      "age": 23,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 48,
+        "agi": 44,
+        "vit": 70,
+        "skl": 52,
+        "mor": 56
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 5,
+        "Interceptor": 3,
+        "Duelist": 2,
+        "Flanker": 3,
+        "Skirmisher": 1,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Enduring",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "deep_dark",
+        "hair_color": "dark_brown",
+        "hair_style": "thick"
+      },
+      "region_id": "africa"
+    },
+    "rival_crimson_pack_08": {
+      "id": "rival_crimson_pack_08",
+      "first_name": "Kaleb",
+      "last_name": "Aksumite",
+      "age": 25,
+      "role": "Harrier",
+      "stats": {
+        "str": 47,
+        "agi": 67,
+        "vit": 49,
+        "skl": 51,
+        "mor": 62
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 1,
+        "Interceptor": 2,
+        "Duelist": 3,
+        "Flanker": 5,
+        "Skirmisher": 3,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Fearless",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "dark",
+        "hair_color": "black",
+        "hair_style": "curly"
+      },
+      "region_id": "africa"
+    },
+    "rival_iron_legion_06": {
+      "id": "rival_iron_legion_06",
+      "first_name": "Decimus",
+      "last_name": "Aurelius",
+      "age": 21,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 48,
+        "agi": 44,
+        "vit": 61,
+        "skl": 52,
+        "mor": 61
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 5,
+        "Interceptor": 3,
+        "Duelist": 2,
+        "Flanker": 3,
+        "Skirmisher": 1,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Disciplined",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "fair",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "rome"
+    },
+    "rival_iron_legion_07": {
+      "id": "rival_iron_legion_07",
+      "first_name": "Flavius",
+      "last_name": "Valerius",
+      "age": 23,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 51,
+        "agi": 47,
+        "vit": 64,
+        "skl": 55,
+        "mor": 59
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 3,
+        "Interceptor": 5,
+        "Duelist": 3,
+        "Flanker": 1,
+        "Skirmisher": 2,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Stoic",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "olive",
+        "hair_color": "dark_brown",
+        "hair_style": "cropped"
+      },
+      "region_id": "rome"
+    },
+    "rival_iron_legion_08": {
+      "id": "rival_iron_legion_08",
+      "first_name": "Cassius",
+      "last_name": "Corvus",
+      "age": 25,
+      "role": "Viper",
+      "stats": {
+        "str": 47,
+        "agi": 57,
+        "vit": 50,
+        "skl": 63,
+        "mor": 48
+      },
+      "role_affinity": {
+        "Breaker": 1,
+        "Bulwark": 2,
+        "Interceptor": 3,
+        "Duelist": 5,
+        "Flanker": 3,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Proud",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "tan",
+        "hair_color": "brown",
+        "hair_style": "wavy"
+      },
+      "region_id": "rome"
+    },
+    "rival_dune_jackals_06": {
+      "id": "rival_dune_jackals_06",
+      "first_name": "Mithridates",
+      "last_name": "al-Rashid",
+      "age": 21,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 51,
+        "agi": 38,
+        "vit": 64,
+        "skl": 55,
+        "mor": 55
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 3,
+        "Interceptor": 5,
+        "Duelist": 3,
+        "Flanker": 1,
+        "Skirmisher": 2,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Cunning",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "olive",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "middle_east"
+    },
+    "rival_dune_jackals_07": {
+      "id": "rival_dune_jackals_07",
+      "first_name": "Tigranes",
+      "last_name": "al-Farid",
+      "age": 23,
+      "role": "Harrier",
+      "stats": {
+        "str": 50,
+        "agi": 61,
+        "vit": 52,
+        "skl": 59,
+        "mor": 56
+      },
+      "role_affinity": {
+        "Breaker": 1,
+        "Bulwark": 2,
+        "Interceptor": 3,
+        "Duelist": 3,
+        "Flanker": 5,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Swift",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "tan",
+        "hair_color": "dark_brown",
+        "hair_style": "wavy"
+      },
+      "region_id": "middle_east"
+    },
+    "rival_dune_jackals_08": {
+      "id": "rival_dune_jackals_08",
+      "first_name": "Vologases",
+      "last_name": "of Merv",
+      "age": 25,
+      "role": "Viper",
+      "stats": {
+        "str": 41,
+        "agi": 60,
+        "vit": 53,
+        "skl": 57,
+        "mor": 51
+      },
+      "role_affinity": {
+        "Breaker": 2,
+        "Bulwark": 3,
+        "Interceptor": 1,
+        "Duelist": 3,
+        "Flanker": 3,
+        "Skirmisher": 5,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Watchful",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "brown",
+        "hair_color": "black",
+        "hair_style": "curly"
+      },
+      "region_id": "middle_east"
+    },
+    "rival_frostborn_06": {
+      "id": "rival_frostborn_06",
+      "first_name": "Cogidubnus",
+      "last_name": "Mistrunner",
+      "age": 21,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 45,
+        "agi": 41,
+        "vit": 67,
+        "skl": 49,
+        "mor": 58
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 5,
+        "Interceptor": 3,
+        "Duelist": 1,
+        "Flanker": 2,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Resilient",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "fair",
+        "hair_color": "blonde",
+        "hair_style": "short"
+      },
+      "region_id": "britain"
+    },
+    "rival_frostborn_07": {
+      "id": "rival_frostborn_07",
+      "first_name": "Arvirargus",
+      "last_name": "Oakenshield",
+      "age": 23,
+      "role": "Viper",
+      "stats": {
+        "str": 41,
+        "agi": 60,
+        "vit": 53,
+        "skl": 62,
+        "mor": 51
+      },
+      "role_affinity": {
+        "Breaker": 2,
+        "Bulwark": 3,
+        "Interceptor": 1,
+        "Duelist": 5,
+        "Flanker": 3,
+        "Skirmisher": 3,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Stubborn",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "pale",
+        "hair_color": "yellow",
+        "hair_style": "long"
+      },
+      "region_id": "britain"
+    },
+    "rival_frostborn_08": {
+      "id": "rival_frostborn_08",
+      "first_name": "Adminius",
+      "last_name": "Ravenmark",
+      "age": 25,
+      "role": "Viper",
+      "stats": {
+        "str": 44,
+        "agi": 63,
+        "vit": 47,
+        "skl": 60,
+        "mor": 54
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 1,
+        "Interceptor": 2,
+        "Duelist": 3,
+        "Flanker": 3,
+        "Skirmisher": 5,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Brave",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "fair",
+        "hair_color": "brown",
+        "hair_style": "braided"
+      },
+      "region_id": "britain"
+    },
+    "rival_sun_serpents_06": {
+      "id": "rival_sun_serpents_06",
+      "first_name": "Anan",
+      "last_name": "Srisuk",
+      "age": 21,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 48,
+        "agi": 44,
+        "vit": 61,
+        "skl": 52,
+        "mor": 61
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 3,
+        "Interceptor": 5,
+        "Duelist": 2,
+        "Flanker": 3,
+        "Skirmisher": 1,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Agile",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "tan",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "siam"
+    },
+    "rival_sun_serpents_07": {
+      "id": "rival_sun_serpents_07",
+      "first_name": "Somchai",
+      "last_name": "Chaiya",
+      "age": 23,
+      "role": "Viper",
+      "stats": {
+        "str": 44,
+        "agi": 63,
+        "vit": 47,
+        "skl": 65,
+        "mor": 54
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 1,
+        "Interceptor": 2,
+        "Duelist": 5,
+        "Flanker": 3,
+        "Skirmisher": 3,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Patient",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "golden_tan",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "siam"
+    },
+    "rival_sun_serpents_08": {
+      "id": "rival_sun_serpents_08",
+      "first_name": "Kiet",
+      "last_name": "Rattanakorn",
+      "age": 25,
+      "role": "Harrier",
+      "stats": {
+        "str": 50,
+        "agi": 61,
+        "vit": 52,
+        "skl": 54,
+        "mor": 56
+      },
+      "role_affinity": {
+        "Breaker": 1,
+        "Bulwark": 2,
+        "Interceptor": 3,
+        "Duelist": 3,
+        "Flanker": 5,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Precise",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "tan",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "siam"
+    },
+    "rival_broken_crown_06": {
+      "id": "rival_broken_crown_06",
+      "first_name": "Marcus",
+      "last_name": "Aurelius",
+      "age": 21,
+      "role": "Reaper",
+      "stats": {
+        "str": 62,
+        "agi": 42,
+        "vit": 54,
+        "skl": 54,
+        "mor": 48
+      },
+      "role_affinity": {
+        "Breaker": 5,
+        "Bulwark": 3,
+        "Interceptor": 3,
+        "Duelist": 3,
+        "Flanker": 1,
+        "Skirmisher": 2,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Disciplined",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "fair",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "rome"
+    },
+    "rival_broken_crown_07": {
+      "id": "rival_broken_crown_07",
+      "first_name": "Lucius",
+      "last_name": "Valerius",
+      "age": 23,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 54,
+        "agi": 41,
+        "vit": 67,
+        "skl": 58,
+        "mor": 53
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 3,
+        "Interceptor": 5,
+        "Duelist": 1,
+        "Flanker": 2,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Stoic",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "olive",
+        "hair_color": "dark_brown",
+        "hair_style": "cropped"
+      },
+      "region_id": "rome"
+    },
+    "rival_broken_crown_08": {
+      "id": "rival_broken_crown_08",
+      "first_name": "Gaius",
+      "last_name": "Corvus",
+      "age": 25,
+      "role": "Viper",
+      "stats": {
+        "str": 41,
+        "agi": 60,
+        "vit": 53,
+        "skl": 57,
+        "mor": 51
+      },
+      "role_affinity": {
+        "Breaker": 2,
+        "Bulwark": 3,
+        "Interceptor": 1,
+        "Duelist": 5,
+        "Flanker": 3,
+        "Skirmisher": 3,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Proud",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "tan",
+        "hair_color": "brown",
+        "hair_style": "wavy"
+      },
+      "region_id": "rome"
+    },
+    "rival_ashen_bulls_06": {
+      "id": "rival_ashen_bulls_06",
+      "first_name": "Vannius",
+      "last_name": "Wolfsbane",
+      "age": 21,
+      "role": "Reaper",
+      "stats": {
+        "str": 56,
+        "agi": 45,
+        "vit": 57,
+        "skl": 48,
+        "mor": 51
+      },
+      "role_affinity": {
+        "Breaker": 5,
+        "Bulwark": 3,
+        "Interceptor": 3,
+        "Duelist": 1,
+        "Flanker": 2,
+        "Skirmisher": 3,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Ferocious",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "fair",
+        "hair_color": "blonde",
+        "hair_style": "long"
+      },
+      "region_id": "germania"
+    },
+    "rival_ashen_bulls_07": {
+      "id": "rival_ashen_bulls_07",
+      "first_name": "Catualda",
+      "last_name": "Ironhand",
+      "age": 23,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 48,
+        "agi": 44,
+        "vit": 70,
+        "skl": 52,
+        "mor": 56
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 5,
+        "Interceptor": 3,
+        "Duelist": 2,
+        "Flanker": 3,
+        "Skirmisher": 1,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Hardy",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "ruddy",
+        "hair_color": "red",
+        "hair_style": "braided"
+      },
+      "region_id": "germania"
+    },
+    "rival_ashen_bulls_08": {
+      "id": "rival_ashen_bulls_08",
+      "first_name": "Italicus",
+      "last_name": "Stormcrow",
+      "age": 25,
+      "role": "Viper",
+      "stats": {
+        "str": 44,
+        "agi": 63,
+        "vit": 47,
+        "skl": 60,
+        "mor": 54
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 1,
+        "Interceptor": 2,
+        "Duelist": 3,
+        "Flanker": 3,
+        "Skirmisher": 5,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Defiant",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "fair",
+        "hair_color": "brown",
+        "hair_style": "unkempt"
+      },
+      "region_id": "germania"
+    },
+    "rival_night_talons_06": {
+      "id": "rival_night_talons_06",
+      "first_name": "Darius",
+      "last_name": "al-Rashid",
+      "age": 21,
+      "role": "Iron Wall",
+      "stats": {
+        "str": 48,
+        "agi": 44,
+        "vit": 61,
+        "skl": 52,
+        "mor": 61
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 5,
+        "Interceptor": 3,
+        "Duelist": 2,
+        "Flanker": 3,
+        "Skirmisher": 1,
+        "Aegis": 2,
+        "Marksman": 3,
+        "Warden": 1
+      },
+      "traits": [
+        "Cunning",
+        "Methodical"
+      ],
+      "appearance": {
+        "skin": "olive",
+        "hair_color": "black",
+        "hair_style": "short"
+      },
+      "region_id": "middle_east"
+    },
+    "rival_night_talons_07": {
+      "id": "rival_night_talons_07",
+      "first_name": "Cyrus",
+      "last_name": "al-Farid",
+      "age": 23,
+      "role": "Harrier",
+      "stats": {
+        "str": 47,
+        "agi": 67,
+        "vit": 49,
+        "skl": 56,
+        "mor": 62
+      },
+      "role_affinity": {
+        "Breaker": 3,
+        "Bulwark": 1,
+        "Interceptor": 2,
+        "Duelist": 3,
+        "Flanker": 5,
+        "Skirmisher": 3,
+        "Aegis": 3,
+        "Marksman": 1,
+        "Warden": 2
+      },
+      "traits": [
+        "Swift",
+        "Cool-Headed"
+      ],
+      "appearance": {
+        "skin": "tan",
+        "hair_color": "dark_brown",
+        "hair_style": "wavy"
+      },
+      "region_id": "middle_east"
+    },
+    "rival_night_talons_08": {
+      "id": "rival_night_talons_08",
+      "first_name": "Artaxerxes",
+      "last_name": "of Merv",
+      "age": 25,
+      "role": "Viper",
+      "stats": {
+        "str": 47,
+        "agi": 57,
+        "vit": 50,
+        "skl": 63,
+        "mor": 48
+      },
+      "role_affinity": {
+        "Breaker": 1,
+        "Bulwark": 2,
+        "Interceptor": 3,
+        "Duelist": 3,
+        "Flanker": 3,
+        "Skirmisher": 5,
+        "Aegis": 1,
+        "Marksman": 2,
+        "Warden": 3
+      },
+      "traits": [
+        "Watchful",
+        "Iron Jaw"
+      ],
+      "appearance": {
+        "skin": "brown",
+        "hair_color": "black",
+        "hair_style": "curly"
+      },
+      "region_id": "middle_east"
     }
   },
   "house_rosters": [
@@ -2300,6 +3140,174 @@
       "status": "reserve",
       "tactical_slot": null,
       "tactical_role": "Bulwark"
+    },
+    {
+      "house_id": "crimson_pack",
+      "gladiator_id": "rival_crimson_pack_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Breaker"
+    },
+    {
+      "house_id": "crimson_pack",
+      "gladiator_id": "rival_crimson_pack_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Bulwark"
+    },
+    {
+      "house_id": "crimson_pack",
+      "gladiator_id": "rival_crimson_pack_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Flanker"
+    },
+    {
+      "house_id": "iron_legion",
+      "gladiator_id": "rival_iron_legion_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Bulwark"
+    },
+    {
+      "house_id": "iron_legion",
+      "gladiator_id": "rival_iron_legion_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Interceptor"
+    },
+    {
+      "house_id": "iron_legion",
+      "gladiator_id": "rival_iron_legion_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Duelist"
+    },
+    {
+      "house_id": "dune_jackals",
+      "gladiator_id": "rival_dune_jackals_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Interceptor"
+    },
+    {
+      "house_id": "dune_jackals",
+      "gladiator_id": "rival_dune_jackals_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Flanker"
+    },
+    {
+      "house_id": "dune_jackals",
+      "gladiator_id": "rival_dune_jackals_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Skirmisher"
+    },
+    {
+      "house_id": "frostborn",
+      "gladiator_id": "rival_frostborn_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Bulwark"
+    },
+    {
+      "house_id": "frostborn",
+      "gladiator_id": "rival_frostborn_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Duelist"
+    },
+    {
+      "house_id": "frostborn",
+      "gladiator_id": "rival_frostborn_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Skirmisher"
+    },
+    {
+      "house_id": "sun_serpents",
+      "gladiator_id": "rival_sun_serpents_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Interceptor"
+    },
+    {
+      "house_id": "sun_serpents",
+      "gladiator_id": "rival_sun_serpents_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Duelist"
+    },
+    {
+      "house_id": "sun_serpents",
+      "gladiator_id": "rival_sun_serpents_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Flanker"
+    },
+    {
+      "house_id": "broken_crown",
+      "gladiator_id": "rival_broken_crown_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Breaker"
+    },
+    {
+      "house_id": "broken_crown",
+      "gladiator_id": "rival_broken_crown_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Interceptor"
+    },
+    {
+      "house_id": "broken_crown",
+      "gladiator_id": "rival_broken_crown_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Duelist"
+    },
+    {
+      "house_id": "ashen_bulls",
+      "gladiator_id": "rival_ashen_bulls_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Breaker"
+    },
+    {
+      "house_id": "ashen_bulls",
+      "gladiator_id": "rival_ashen_bulls_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Bulwark"
+    },
+    {
+      "house_id": "ashen_bulls",
+      "gladiator_id": "rival_ashen_bulls_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Skirmisher"
+    },
+    {
+      "house_id": "night_talons",
+      "gladiator_id": "rival_night_talons_06",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Bulwark"
+    },
+    {
+      "house_id": "night_talons",
+      "gladiator_id": "rival_night_talons_07",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Flanker"
+    },
+    {
+      "house_id": "night_talons",
+      "gladiator_id": "rival_night_talons_08",
+      "status": "reserve",
+      "tactical_slot": null,
+      "tactical_role": "Skirmisher"
     }
   ]
 }

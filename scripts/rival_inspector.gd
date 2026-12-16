@@ -6,10 +6,12 @@ const Houses := preload("res://scripts/rival_houses.gd")
 const RegionsData := preload("res://data/regions.gd")
 
 var _house: Dictionary
+var _fallen: Array
 
 
-func _init(house: Dictionary) -> void:
+func _init(house: Dictionary, fallen: Array = []) -> void:
 	_house = house
+	_fallen = fallen
 	name = "RivalInspector"
 	title = house["name"]
 	transient = true
@@ -92,6 +94,10 @@ func _build_squad() -> Control:
 		details.add_child(_wrapped_label("  ".join(stats), 10, UI.TEXT))
 		details.add_child(_wrapped_label("Available  ·  %d fatigue  ·  No injuries" % fighter.fatigue, 10, UI.MUTED))
 		box.add_child(panel)
+	if not _fallen.is_empty():
+		box.add_child(UI.label("FALLEN IN THE ARENA", 12, UI.WARNING))
+		for entry in _fallen:
+			box.add_child(_wrapped_label("%s  ·  Deceased on day %d" % [entry["name"], entry["day"]], 11, UI.MUTED))
 	return box
 
 
