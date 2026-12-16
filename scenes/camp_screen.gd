@@ -18,6 +18,7 @@ var _detail_body: VBoxContainer
 var _lineup_list: VBoxContainer
 var _tournament_box: VBoxContainer
 var _log_label: RichTextLabel
+var _debrief_box: VBoxContainer
 var _memorial_box: VBoxContainer
 var _scout_list: VBoxContainer
 var _scout_status: Label
@@ -343,14 +344,23 @@ func _build_home_section() -> Control:
 	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_log_label = RichTextLabel.new()
 	_log_label.bbcode_enabled = true
-	_log_label.scroll_following = true
-	_log_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log_label.custom_minimum_size = Vector2(0, 220)
+	_log_label.fit_content = true
+	_log_label.scroll_active = false
 	_log_label.add_theme_font_size_override("normal_font_size", 10)
 	_log_label.add_theme_color_override("default_color", UI.MUTED)
+	var feed_scroll := ScrollContainer.new()
+	feed_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	feed_scroll.custom_minimum_size.y = 220
+	log_panel.add_child(feed_scroll)
 	var log_pad := UI.padding(10, 8)
-	log_pad.add_child(_log_label)
-	log_panel.add_child(log_pad)
+	log_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	feed_scroll.add_child(log_pad)
+	var entries := VBoxContainer.new()
+	entries.add_theme_constant_override("separation", 10)
+	log_pad.add_child(entries)
+	_debrief_box = VBoxContainer.new()
+	entries.add_child(_debrief_box)
+	entries.add_child(_log_label)
 	feed_box.add_child(log_panel)
 	feed_pad.add_child(feed_box)
 	feed.add_child(feed_pad)
@@ -1558,6 +1568,13 @@ func _refresh_tournament() -> void:
 
 
 func _refresh_log() -> void:
+	UI.clear_children(_debrief_box)
+	if not _camp.match_history.is_empty():
+		var entry: Dictionary = _camp.match_history.back()
+		if entry.has("debrief"):
+			var card := preload("res://scripts/bout_debrief_card.gd").new(
+				entry, _camp.date_label(entry["day"]), _debrief_next_step(), _switch_section)
+			_debrief_box.add_child(card)
 	_log_label.clear()
 	for line in _camp.recent_log(6):
 		var raw := str(line)
@@ -1570,6 +1587,22 @@ func _refresh_log() -> void:
 			])
 		else:
 			_log_label.append_text("[color=#%s]%s[/color]\n" % [UI.MUTED.to_html(false), raw])
+
+
+func _debrief_next_step() -> Dictionary:
+	if _camp.get_roster().size() < 4:
+		return {"section": "scouting", "label": "OPEN SCOUTING", "message": "Recruit fighters to rebuild a lineup of four."}
+	if not _camp.validate_lineup()["ok"]:
+		var ready := 0
+		for fighter in _camp.get_roster():
+			if fighter.is_available():
+				ready += 1
+		if ready < 4:
+			return {"section": "training", "label": "OPEN TRAINING & MEDICAL", "message": "Recover injured or exhausted fighters before the next bout."}
+		return {"section": "tactics", "label": "REVIEW LINEUP", "message": "Rotate eligible fighters into the starting four."}
+	if not _camp.tournament.is_empty() and _camp.pending_match.is_empty():
+		return {"section": "schedule", "label": "OPEN SCHEDULE", "message": "The lineup is ready. Prepare the next bracket bout."}
+	return {"section": "schedule", "label": "OPEN SCHEDULE", "message": "Review the next bout and its opponent."}
 
 
 func _refresh_memorial() -> void:

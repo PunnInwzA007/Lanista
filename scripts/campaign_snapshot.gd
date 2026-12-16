@@ -21,6 +21,11 @@ const CAMPAIGN_FIELDS := {
 	"_market_serial": 0, "_offer_serial": 0, "_enemy_serial": 0,
 	"_calendar_serial": 0, "_next_calendar_day": 0, "_calendar_gap_index": 0,
 }
+const DEBRIEF := {
+	"outcome": "", "arena": "", "circuit_rank": 0, "circuit_points": 0,
+	"injuries": [""], "rival_fallen": [""], "rival_recruits": [""],
+	"moments": [{"round": 0, "text": ""}],
+}
 const FIGHTER_FIELDS := {
 	"id": "", "name": "", "first_name": "", "last_name": "", "region": "", "age": 0,
 	"personal_info": {"*": ""}, "appearance": {"*": ""}, "role": "",
@@ -137,6 +142,17 @@ static func decode(data: Variant) -> Camp:
 		return null
 	camp.rival_fallen.assign(_convert(rival_fallen, [RIVAL_DEATH]))
 	_restore(camp, data, CAMPAIGN_FIELDS)
+	var debrief_ids := {}
+	for row in camp.match_history:
+		if not row.has("debrief"):
+			continue
+		var bout_id: Variant = row.get("bout_id")
+		if not bout_id is String or bout_id.is_empty() or debrief_ids.has(bout_id):
+			return null
+		if not _matches(row["debrief"], DEBRIEF) or row["debrief"]["moments"].size() > 3:
+			return null
+		debrief_ids[bout_id] = true
+		row["debrief"] = _convert(row["debrief"], DEBRIEF)
 	camp.calendar.assign(_convert(data["calendar"], [EVENT]))
 	camp.tournament = _convert(bracket, BRACKET)
 	camp.last_match_summary = summary

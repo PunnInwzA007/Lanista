@@ -34,7 +34,18 @@ func _run() -> void:
 	for id in active_ids:
 		combatants.append({"id": id, "alive": id != active_ids.back(), "hp": 50, "max_hp": 50})
 	var launch := camp.launch_pending_match()
-	camp.resolve_match(launch["bout"]["bout_id"], {"player_won": true, "player": combatants, "enemy_name": "Test rivals"})
+	camp.resolve_match(launch["bout"]["bout_id"], {
+		"player_won": true, "player": combatants, "enemy_name": "Test rivals",
+		"highlights": [
+			{"round": 1, "text": "The crowd roars.", "title": "CROWD SURGE"},
+			{"round": 2, "text": "The line breaks a guard.", "title": "GUARD BROKEN"},
+			{"round": 3, "text": "A shield catches the strike.", "title": "INTERCEPT"},
+			{"round": 4, "text": "A gladiator falls.", "tone": "death"},
+		],
+	})
+	var report: Dictionary = camp.match_history.back()["debrief"]
+	_expect(report["moments"].map(func(item): return item["round"]) == [2, 3, 4],
+		"debrief keeps up to three significant engine highlights in round order")
 	_expect(camp.pending_match.is_empty() and not camp.tournament.is_empty(), "bracket waiting on replacement")
 	_expect(camp.memorial.size() == 1 and camp.circuit["wins"] == 1, "career and standings fixture")
 	_expect(state.save_slot("between-rounds")["ok"], "save without a prepared next bout")
@@ -113,6 +124,15 @@ func _run() -> void:
 		_expect(current_scene != null and current_scene.scene_file_path == "res://scenes/camp_screen.tscn", "load opens camp")
 		_expect(state.camp != current and state.camp.house_name == "Overwritten", "title menu installs slot")
 		if current_scene != null:
+			var debrief := current_scene.find_child("BoutDebriefCard", true, false) as Control
+			_expect(debrief != null and debrief.is_visible_in_tree(), "latest debrief is present in the reloaded camp feed")
+			if debrief != null:
+				var lines: Array = debrief.find_children("*", "Label", true, false)
+				_expect(lines.any(func(label): return "Round 4" in label.text and "A gladiator falls." in label.text),
+					"camp card shows the actual round event")
+				var action := debrief.find_children("*", "Button", true, false)[0] as Button
+				action.pressed.emit()
+				_expect(current_scene.get("_active_section") == "schedule", "debrief action opens the relevant camp section")
 			for button in current_scene.find_children("*", "MenuButton", true, false):
 				if button.text == "SAVE CAMPAIGN":
 					button.about_to_popup.emit()
@@ -179,7 +199,13 @@ func _check_bout_lifecycle() -> void:
 	_expect(camp.match_history.size() == 1 and camp.day == 2 and reserve.fights == 1 and starter.fights == 0,
 		"one settlement advances the day and only updates actual participants")
 
-	var reloaded := Snapshot.decode(Snapshot.encode(camp))
+	var encoded := Snapshot.encode(camp)
+	var older := encoded.duplicate(true)
+	older["match_history"][0].erase("debrief")
+	_expect(Snapshot.decode(older) != null, "older match history without a debrief still loads")
+	_expect(encoded["match_history"].size() == 1 and encoded["match_history"][0]["bout_id"] == first_id,
+		"one debrief per settled bout")
+	var reloaded := Snapshot.decode(encoded)
 	_expect(reloaded != null, "next prepared card survives reload")
 	if reloaded == null:
 		return

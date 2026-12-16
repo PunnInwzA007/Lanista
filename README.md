@@ -37,7 +37,7 @@ Choose a ludus name, a starting treasury (**Scavenger** 250G, **Standard** 500G,
 - Each bout has one of five arena conditions. Crowd favor, crowd intensity, guards, crits, bleeding, role peaks, traits, morale, fatigue, and Rome's formation bonus all affect the fight.
 - Match speed is adjustable between `x0` (pause), `x1`, `x2`, `x5`, and `x10`.
 - Surrender ends a bout as a loss. Crowd intensity determines whether the crowd turns thumbs up (all four deployed fighters survive) or thumbs down (all four die). A normal defeat does not trigger the thumb roll.
-- Bouts award purses and reputation, add fatigue and injuries, grant EXP and upgrade points, update circuit standings and rivalries, and advance the calendar.
+- Bouts award purses and reputation, add fatigue and injuries, grant EXP and upgrade points, update circuit standings and rivalries, and advance the calendar. The camp feed keeps a post-bout debrief with key moments, squad consequences, and a next action.
 
 ## Getting started
 

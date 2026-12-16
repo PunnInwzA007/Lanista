@@ -97,6 +97,8 @@ const TOURNAMENTS := [
 ]
 
 var scout
+const BoutDebrief := preload("res://scripts/bout_debrief.gd")
+
 var rival_fallen: Array[Dictionary] = []
 var rival_houses: Array = HousesData.new_campaign_houses()
 var gold: int = STARTING_GOLD
@@ -1463,12 +1465,11 @@ func get_rival_fallen(house_id: String) -> Array:
 	return rival_fallen.filter(func(row): return row["house_id"] == house_id)
 
 
-func _resolve_rival_deaths(house_id: String, dead_ids: Array) -> void:
-	if dead_ids.is_empty():
-		return
+func _resolve_rival_deaths(house_id: String, dead_ids: Array) -> Dictionary:
+	var changes := {"fallen": [], "recruits": []}
 	var house := get_rival_house(house_id)
-	if house.is_empty():
-		return
+	if dead_ids.is_empty() or house.is_empty():
+		return changes
 	var roster: Array = house["roster"]
 	var deployed: Array = pending_match.get("enemy", [])
 	for index in mini(HousesData.STARTER_COUNT, deployed.size()):
@@ -1484,6 +1485,7 @@ func _resolve_rival_deaths(house_id: String, dead_ids: Array) -> void:
 			continue
 		rival_fallen.append({"id": starter["id"], "house_id": house_id, "name": enemy.name,
 			"day": day, "cause": "Killed in the arena"})
+		changes["fallen"].append(enemy.name)
 		_log("%s of %s fell in the arena." % [enemy.name, house["name"]])
 
 		var recruit_scout := ScoutManagerScript.new(_rng.randi_range(1, 2147483647))
@@ -1505,7 +1507,9 @@ func _resolve_rival_deaths(house_id: String, dead_ids: Array) -> void:
 		replacement["tactical_role"] = TacticalData.resolve_role_for_slot(
 			replacement["tactical_role"], replacement["tactical_slot"], replacement["role"])
 		roster[index] = replacement
+		changes["recruits"].append(recruit.name)
 		_log("%s recruited %s." % [house["name"], recruit.name])
+	return changes
 
 
 func resolve_match(bout_id: String, combat_result: Dictionary) -> Dictionary:
@@ -1517,7 +1521,7 @@ func resolve_match(bout_id: String, combat_result: Dictionary) -> Dictionary:
 	var won := bool(combat_result.get("player_won", false))
 	var event_id := str(tournament.get("event_id", ""))
 	var opponent_house_id := str(pending_match.get("house_id", ""))
-	_resolve_rival_deaths(opponent_house_id, combat_result.get("enemy_dead_ids", []))
+	var rival_changes := _resolve_rival_deaths(opponent_house_id, combat_result.get("enemy_dead_ids", []))
 	var opponent_house_name := str(pending_match.get("house_name", combat_result.get("enemy_name", "")))
 	var arena: Dictionary = pending_match.get("arena", {})
 	var rivalry_before := 0
@@ -1618,15 +1622,6 @@ func resolve_match(bout_id: String, combat_result: Dictionary) -> Dictionary:
 		summary["grudge_bonus"] = grudge_bonus
 		summary["message"] = str(summary.get("message", "")) + " Rivalry purse: +%dG." % grudge_bonus
 		_log("Rivalry with %s pays a %d gold grudge purse." % [opponent_house_name, grudge_bonus])
-	match_history.append({
-		"bout_id": bout_id,
-		"day": day,
-		"enemy": str(summary["enemy_name"]),
-		"won": won,
-		"intensity": int(summary["intensity"]),
-		"deaths": dead_names.duplicate(),
-		"purse": int(summary["purse"]),
-	})
 	if not event_id.is_empty():
 		var event := find_calendar_event(event_id)
 		if not event.is_empty():
@@ -1642,6 +1637,16 @@ func resolve_match(bout_id: String, combat_result: Dictionary) -> Dictionary:
 		if bool(row.get("is_player", false)):
 			summary["circuit_rank"] = int(row.get("rank", 1))
 			break
+	match_history.append({
+		"bout_id": bout_id,
+		"day": day,
+		"enemy": opponent_house_name,
+		"won": won,
+		"intensity": int(summary["intensity"]),
+		"deaths": dead_names.duplicate(),
+		"purse": int(summary["purse"]),
+		"debrief": BoutDebrief.build(combat_result, summary, rival_changes),
+	})
 	var downtime: Dictionary = advance_day()
 	if not str(downtime.get("event", "")).is_empty():
 		summary["downtime_event"] = str(downtime.get("event", ""))

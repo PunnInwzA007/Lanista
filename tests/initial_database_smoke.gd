@@ -257,6 +257,9 @@ func _check_rival_losses(state: Node) -> void:
 	if not restored["ok"]:
 		return
 	var loaded: CampManager = restored["camp"]
+	var report: Dictionary = loaded.match_history.back()["debrief"]
+	_expect(enemy.name in report["rival_fallen"] and report["rival_recruits"].size() == 1,
+		"debrief preserves the actual rival casualty and recruitment")
 	var living: Array = loaded.get_rival_house(house_id)["roster"]
 	_expect(living.all(func(row): return row["id"] != enemy.id) and living.back()["id"] == recruit_id,
 		"loaded roster excludes the dead and preserves the recruit")
