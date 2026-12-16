@@ -1141,7 +1141,7 @@ func _refresh_circuit_section() -> void:
 	if _circuit_box == null:
 		return
 	UI.clear_children(_circuit_box)
-	_circuit_box.add_child(UI.label("ARENA CIRCUIT  /  SEASON STANDINGS", 13, UI.GOLD))
+	_circuit_box.add_child(UI.label("CIRCUIT STANDINGS", 13, UI.GOLD))
 	_circuit_box.add_child(UI.label("Your record: %s    Rank %d" % [_camp.circuit_record_text(), _circuit_player_rank()], 9, UI.MUTED))
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 4)
@@ -1476,13 +1476,20 @@ func _refresh_tournament() -> void:
 			fight.focus_mode = Control.FOCUS_ALL
 			fight.pressed.connect(_on_fight)
 			UI.style_primary_button(fight)
+			var readiness: Dictionary = _camp.can_launch_pending_match()
+			fight.disabled = not readiness["ok"]
 			_tournament_box.add_child(fight)
+			if fight.disabled:
+				_add_bout_warning(readiness["message"])
 		else:
-			_tournament_box.add_child(UI.label("Four healthy fighters are needed to prepare the next bout.", 9, UI.WARNING))
+			var readiness: Dictionary = _camp.validate_lineup()
+			if not readiness["ok"]:
+				_add_bout_warning(readiness["message"])
 			var prepare := Button.new()
 			prepare.text = "PREPARE NEXT BOUT"
 			prepare.custom_minimum_size = Vector2(0, 30)
 			prepare.focus_mode = Control.FOCUS_ALL
+			prepare.disabled = not readiness["ok"]
 			prepare.pressed.connect(_on_prepare_match)
 			UI.style_secondary_button(prepare)
 			_tournament_box.add_child(prepare)
@@ -1970,7 +1977,7 @@ func _open_circuit_popup() -> void:
 	var pad := UI.padding(22, 16)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
-	box.add_child(UI.label("ARENA CIRCUIT  /  SEASON STANDINGS", 20, UI.GOLD))
+	box.add_child(UI.label("CIRCUIT STANDINGS", 20, UI.GOLD))
 	box.add_child(UI.label("Your record: %s    Rank %d of %d" % [
 		_camp.circuit_record_text(),
 		_circuit_player_rank(),
@@ -2301,7 +2308,7 @@ func _on_calendar_enter(event_id: String) -> void:
 	var result: Dictionary = _camp.accept_calendar_event(event_id)
 	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
 	if bool(result.get("ok", false)):
-		get_tree().change_scene_to_file(MATCH_SCENE)
+		_on_fight()
 
 
 func _on_calendar_skip(event_id: String) -> void:
@@ -2309,9 +2316,17 @@ func _on_calendar_skip(event_id: String) -> void:
 	_set_status(str(result.get("message", "")), "success" if bool(result.get("ok", false)) else "warning")
 
 
+func _add_bout_warning(message: String) -> void:
+	var warning := UI.label(message, 10, UI.WARNING)
+	warning.name = "BoutEligibility"
+	warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tournament_box.add_child(warning)
+
+
 func _on_fight() -> void:
-	if _camp.pending_match.is_empty():
-		_set_status("No bout is scheduled.", "warning")
+	var readiness: Dictionary = _camp.can_launch_pending_match()
+	if not readiness["ok"]:
+		_set_status(readiness["message"], "warning")
 		return
 	get_tree().change_scene_to_file(MATCH_SCENE)
 

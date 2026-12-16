@@ -2,7 +2,7 @@
 
 Lanista is a single-player ludus (gladiator school) management game built in Godot. You found a house, manage a roster through training, injuries, scouting, and transfers, then send four gladiators into round-based 4v4 auto-battles on an arena circuit.
 
-The project is at version **0.2.3**.
+The project is at version **0.2.4**.
 
 ## Gameplay
 
@@ -65,7 +65,7 @@ The game reads `data/initial/initial_database.json` once per launch. Schema vers
 
 New campaigns copy the installed rival baseline. Existing saves that contain a baseline continue using their saved copy. Older v0.2.x slots without a stored baseline use the installed one for future rivals and keep any bout already prepared. To edit or replace the baseline, preserve region and house IDs for campaign continuity and restart the game. When exporting, include `data/initial/initial_database.json` in the export preset's non-resource file filter.
 
-In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad. In **Schedule & Circuit → Arena Circuit / Season Standings**, select a rival name to see its starters, reserves, stats, baseline condition, and opening 3×3 formation. Rival arena deaths are recorded separately from the living squad. The house promotes a reserve where available and recruits to replace each casualty.
+In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad. In **Schedule & Circuit → Circuit Standings**, select a rival name to see its starters, reserves, stats, baseline condition, and opening 3×3 formation. Rival arena deaths are recorded separately from the living squad. The house promotes a reserve where available and recruits to replace each casualty.
 
 ## Tests
 

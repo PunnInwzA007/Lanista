@@ -194,6 +194,8 @@ func _run() -> void:
 	var pending_arena: Dictionary = camp.pending_match.get("arena", {})
 	_check(not pending_arena.is_empty(), "bout assigns an arena condition")
 	var engine = CombatEngineScript.new(55)
+	var launch: Dictionary = camp.launch_pending_match()
+	_check(launch["ok"], "launch prepared bout")
 	var player_team: Array = camp.pending_match.get("player", [])
 	var enemy_team: Array = camp.pending_match.get("enemy", [])
 	for enemy in enemy_team:
@@ -207,7 +209,7 @@ func _run() -> void:
 		engine.advance_round()
 		guard += 1
 	_check(engine.is_finished, "combat finished")
-	var summary: Dictionary = camp.resolve_match(engine.result)
+	var summary: Dictionary = camp.resolve_match(launch["bout"]["bout_id"], engine.result)
 	_check(summary.has("message"), "match resolved")
 	_check(camp.match_history.size() == 1, "match history")
 	_check(int(summary.get("grudge_bonus", 0)) > 0, "rivalry pays a grudge purse")

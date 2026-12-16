@@ -107,7 +107,8 @@ func _check_rival_bout(first: CampManager, second: CampManager) -> void:
 	var second_players: Array[Dictionary] = []
 	for id in second.lineup:
 		second_players.append({"id": id, "alive": true, "hp": 50, "max_hp": 50})
-	second.resolve_match({"player_won": true, "player": second_players})
+	var launch := second.launch_pending_match()
+	second.resolve_match(launch["bout"]["bout_id"], {"player_won": true, "player": second_players})
 	_expect(second.pending_match.get("round") == 2 and second.pending_match.get("house_id") == second_event["house_id"]
 		and second.pending_match.get("arena") == second_event["arena"], "later scheduled rounds retain the opponent and arena")
 
@@ -228,7 +229,7 @@ func _check_rival_losses(state: Node) -> void:
 	camp.start_campaign("Arena Test", "patron", "rookies")
 	var event := camp.event_on_day(1)
 	_expect(camp.accept_calendar_event(event["id"])["ok"], "prepare a scheduled rival bout")
-	var bout := camp.pending_match
+	var bout: Dictionary = camp.launch_pending_match()["bout"]
 	var house_id: String = bout["house_id"]
 	var roster: Array = camp.get_rival_house(house_id)["roster"]
 	var original_ids: Array = roster.map(func(row): return row["id"])
@@ -238,7 +239,7 @@ func _check_rival_losses(state: Node) -> void:
 	engine.start()
 	engine.enemy_team[0].alive = false
 	engine._finish("victory", true)
-	camp.resolve_match(engine.result)
+	camp.resolve_match(bout["bout_id"], engine.result)
 	_expect(camp.get_rival_fallen(house_id).size() == 1 and camp.get_rival_fallen(house_id)[0]["id"] == enemy.id,
 		"combat casualty is recorded against the original rival ID")
 	_expect(roster.size() == original_ids.size() and roster[0]["id"] == original_ids[4],

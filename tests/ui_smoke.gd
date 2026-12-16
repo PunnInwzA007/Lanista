@@ -159,6 +159,22 @@ func _run() -> void:
 	var entry: Dictionary = camp.accept_calendar_event(str(upcoming[0].get("id", ""))) if not upcoming.is_empty() else {}
 	_expect(bool(entry.get("ok", false)), "calendar tournament entry")
 	_expect(not camp.pending_match.is_empty(), "pending match set")
+	var blocked: Gladiator = camp.lineup_gladiators()[0]
+	blocked.fatigue = Gladiator.FATIGUE_BLOCK_AT
+	camp.state_changed.emit()
+	var schedule := _find_button("SCHEDULE & CIRCUIT")
+	if schedule != null:
+		schedule.pressed.emit()
+	await process_frame
+	var blocked_fight := _find_button("FIGHT ROUND 1")
+	var reason := camp_scene.find_child("BoutEligibility", true, false) as Label
+	_expect(blocked_fight != null and blocked_fight.disabled, "Fight is disabled for an exhausted starter")
+	_expect(reason != null and blocked.name in reason.text and "exhausted" in reason.text, "Fight explains the ineligibility")
+	blocked.fatigue = 0
+	camp.state_changed.emit()
+	await process_frame
+	var ready_fight := _find_button("FIGHT ROUND 1")
+	_expect(ready_fight != null and not ready_fight.disabled, "Fight re-enables when the lineup is eligible")
 	current_scene = null
 	camp_scene.queue_free()
 	await process_frame

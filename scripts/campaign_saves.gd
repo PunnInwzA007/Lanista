@@ -4,7 +4,7 @@ extends RefCounted
 const Snapshot := preload("res://scripts/campaign_snapshot.gd")
 const Camp := preload("res://scripts/camp_manager.gd")
 const FORMAT_VERSION := 1
-const COMPATIBLE_GAME_VERSIONS := ["0.2.0", "0.2.1", "0.2.2", "0.2.3"]
+const COMPATIBLE_GAME_VERSIONS := ["0.2.0", "0.2.1", "0.2.2", "0.2.3", "0.2.4"]
 const MAX_BYTES := 16 * 1024 * 1024
 
 var _directory: String

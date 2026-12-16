@@ -112,6 +112,8 @@ var match_history: Array[Dictionary] = []
 var log_entries: Array[String] = []
 var tournament: Dictionary = {}
 var pending_match: Dictionary = {}
+var _launched_bout_id := ""
+var _settling_bout := false
 var calendar: Array[Dictionary] = []
 var house_name: String = "Ludus Lanista"
 var starting_budget_id: String = "standard"
@@ -1070,10 +1072,31 @@ func buy_market_gladiator(market_id: String) -> Dictionary:
 
 
 func validate_lineup() -> Dictionary:
-	var fighters := lineup_gladiators()
-	if fighters.size() < 4:
-		return {"ok": false, "message": "Lineup needs 4 available fighters (%d/4)." % fighters.size()}
-	return {"ok": true, "message": "Lineup ready."}
+	var available := 0
+	var reasons := PackedStringArray()
+	var slots := {}
+	for id in lineup:
+		var fighter: Gladiator = find_gladiator(id)
+		if fighter == null:
+			reasons.append("A selected fighter has left the roster.")
+		elif not fighter.alive:
+			reasons.append("%s is deceased." % fighter.name)
+		elif fighter.injury_days > 0:
+			reasons.append("%s is injured for %d more day(s)." % [fighter.name, fighter.injury_days])
+		elif fighter.is_fatigue_blocked():
+			reasons.append("%s is too exhausted (%d fatigue)." % [fighter.name, fighter.fatigue])
+		else:
+			var slot := fighter.tactical_slot
+			if slot not in TacticalData.SLOTS or slots.has(slot) or tactical_grid.get(slot) != id or (
+					fighter.tactical_role not in TacticalData.roles_for_row(TacticalData.slot_row(slot))):
+				reasons.append("Assign %s a valid formation slot and role." % fighter.name)
+			else:
+				slots[slot] = true
+				available += 1
+	if available == 4 and lineup.size() == 4:
+		return {"ok": true, "message": "Lineup ready."}
+	reasons.insert(0, "Lineup needs exactly 4 eligible fighters (%d/4)." % available)
+	return {"ok": false, "message": " ".join(reasons)}
 
 
 func relationship_text(gladiator) -> String:
@@ -1322,7 +1345,7 @@ func _enter_tournament(index: int, event_id: String) -> Dictionary:
 
 func _prepare_pending_match() -> bool:
 	var deployed := lineup_gladiators()
-	if deployed.size() < 4 or tournament.is_empty():
+	if tournament.is_empty() or not validate_lineup()["ok"]:
 		return false
 	var tier_index := int(tournament.get("tier_index", 0))
 	var tier: Dictionary = TOURNAMENTS[tier_index]
@@ -1335,8 +1358,10 @@ func _prepare_pending_match() -> bool:
 	if house.is_empty():
 		return false
 	var condition: Dictionary = event["arena"].duplicate(true) if event.has("arena") else ArenaData.random_condition(_rng)
+	var bout_id := "bout_%d" % _enemy_serial
 	var enemies := _generate_enemies(house, strength)
 	pending_match = {
+		"bout_id": bout_id,
 		"tier_index": tier_index,
 		"tier_name": str(tier.get("name", "")),
 		"round": round_number,
@@ -1356,15 +1381,68 @@ func _prepare_pending_match() -> bool:
 func prepare_pending_match() -> Dictionary:
 	if tournament.is_empty():
 		return {"ok": false, "message": "No tournament is underway."}
+	if not _launched_bout_id.is_empty():
+		return {"ok": false, "message": "A bout is already underway."}
+	var lineup_check := validate_lineup()
+	if not lineup_check["ok"]:
+		return lineup_check
 	if not pending_match.is_empty():
 		return {"ok": true, "message": "The next bout is ready."}
-	var lineup_check := validate_lineup()
-	if not bool(lineup_check.get("ok", false)):
-		return lineup_check
 	if not _prepare_pending_match():
 		return {"ok": false, "message": "Could not assemble the next bout."}
 	state_changed.emit()
 	return {"ok": true, "message": "Next bout ready: " + str(pending_match.get("enemy_name", ""))}
+
+
+func can_launch_pending_match() -> Dictionary:
+	if not _launched_bout_id.is_empty():
+		return {"ok": false, "message": "A bout is already underway."}
+	if tournament.is_empty() or pending_match.is_empty():
+		return {"ok": false, "message": "No bout is prepared."}
+	if pending_match.get("bout_id") != "bout_%d" % (_enemy_serial - 1) or (
+			pending_match.get("tier_index") != tournament["tier_index"] or pending_match.get("round") != tournament["round"]):
+		return {"ok": false, "message": "The prepared bout does not match this bracket round."}
+	var enemies: Array = pending_match.get("enemy", [])
+	if enemies.size() != 4:
+		return {"ok": false, "message": "The prepared opponent lineup is incomplete."}
+	var opponent_ids := {}
+	for fighter in enemies:
+		if not fighter is Gladiator or not fighter.alive or opponent_ids.has(fighter.id):
+			return {"ok": false, "message": "The prepared opponent lineup is unavailable."}
+		opponent_ids[fighter.id] = true
+	return validate_lineup()
+
+
+func launch_pending_match() -> Dictionary:
+	var check := can_launch_pending_match()
+	if not check["ok"]:
+		return check
+	# Keep the prepared opponent and arena, but take the player lineup at launch.
+	pending_match["player"] = lineup_gladiators()
+	_launched_bout_id = pending_match["bout_id"]
+	return {"ok": true, "bout": pending_match}
+
+
+func _result_matches_lineup(combat_result: Dictionary) -> bool:
+	var entries: Variant = combat_result.get("player")
+	if not combat_result.get("player_won") is bool or not entries is Array or entries.size() != 4:
+		return false
+	var unresolved := {}
+	for fighter in pending_match["player"]:
+		unresolved[fighter.id] = true
+	for entry in entries:
+		if not entry is Dictionary or not unresolved.erase(entry.get("id")):
+			return false
+	var casualties: Variant = combat_result.get("enemy_dead_ids", [])
+	if not casualties is Array:
+		return false
+	var opponents := {}
+	for fighter in pending_match["enemy"]:
+		opponents[fighter.id] = true
+	for id in casualties:
+		if not opponents.erase(id):
+			return false
+	return unresolved.is_empty()
 
 
 func _generate_enemies(house: Dictionary, strength: float) -> Array[Gladiator]:
@@ -1430,7 +1508,12 @@ func _resolve_rival_deaths(house_id: String, dead_ids: Array) -> void:
 		_log("%s recruited %s." % [house["name"], recruit.name])
 
 
-func resolve_match(combat_result: Dictionary) -> Dictionary:
+func resolve_match(bout_id: String, combat_result: Dictionary) -> Dictionary:
+	if _settling_bout or bout_id.is_empty() or bout_id != _launched_bout_id or bout_id != pending_match.get("bout_id"):
+		return {"ok": false, "message": "This bout is no longer awaiting settlement."}
+	if not _result_matches_lineup(combat_result):
+		return {"ok": false, "message": "The combat result does not match the launched lineup."}
+	_settling_bout = true
 	var won := bool(combat_result.get("player_won", false))
 	var event_id := str(tournament.get("event_id", ""))
 	var opponent_house_id := str(pending_match.get("house_id", ""))
@@ -1500,6 +1583,8 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 	_apply_locker_room_aftermath(dead_fighters, won)
 
 	var summary := {
+		"ok": true,
+		"bout_id": bout_id,
 		"won": won,
 		"enemy_name": str(combat_result.get("enemy_name", "")),
 		"intensity": int(combat_result.get("intensity", 0)),
@@ -1534,6 +1619,7 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 		summary["message"] = str(summary.get("message", "")) + " Rivalry purse: +%dG." % grudge_bonus
 		_log("Rivalry with %s pays a %d gold grudge purse." % [opponent_house_name, grudge_bonus])
 	match_history.append({
+		"bout_id": bout_id,
 		"day": day,
 		"enemy": str(summary["enemy_name"]),
 		"won": won,
@@ -1560,6 +1646,8 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 	if not str(downtime.get("event", "")).is_empty():
 		summary["downtime_event"] = str(downtime.get("event", ""))
 	last_match_summary = summary.duplicate(true)
+	_launched_bout_id = ""
+	_settling_bout = false
 	state_changed.emit()
 	return summary
 

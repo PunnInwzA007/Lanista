@@ -14,6 +14,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var state = root.get_node("GameState")
 	var store := Store.new(_directory)
+	_check_bout_lifecycle()
 	state.saves = store
 	state.start_new_campaign("Ludus Ω", "patron", "veterans", 2026)
 	var camp: CampManager = state.camp
@@ -32,7 +33,8 @@ func _run() -> void:
 	var combatants: Array[Dictionary] = []
 	for id in active_ids:
 		combatants.append({"id": id, "alive": id != active_ids.back(), "hp": 50, "max_hp": 50})
-	camp.resolve_match({"player_won": true, "player": combatants, "enemy_name": "Test rivals"})
+	var launch := camp.launch_pending_match()
+	camp.resolve_match(launch["bout"]["bout_id"], {"player_won": true, "player": combatants, "enemy_name": "Test rivals"})
 	_expect(camp.pending_match.is_empty() and not camp.tournament.is_empty(), "bracket waiting on replacement")
 	_expect(camp.memorial.size() == 1 and camp.circuit["wins"] == 1, "career and standings fixture")
 	_expect(state.save_slot("between-rounds")["ok"], "save without a prepared next bout")
@@ -131,6 +133,72 @@ func _run() -> void:
 	DirAccess.remove_absolute(_directory)
 	print("SAVE CHECK: %s" % ("PASS" if _failures == 0 else "FAIL (%d)" % _failures))
 	quit(int(_failures > 0))
+
+
+func _check_bout_lifecycle() -> void:
+	var camp := CampManager.new(442)
+	camp.start_campaign("Bout lifecycle", "standard", "rookies")
+	var event := camp.event_on_day(camp.day)
+	_expect(camp.accept_calendar_event(event["id"])["ok"], "prepare lifecycle fixture")
+	var first_id: String = camp.pending_match["bout_id"]
+	var opponent_id: String = camp.pending_match["house_id"]
+	var arena: Dictionary = camp.pending_match["arena"].duplicate(true)
+	var starter := camp.lineup_gladiators()[0]
+	starter.add_injury("Sore knee", 2)
+	_expect(not camp.launch_pending_match()["ok"] and starter.name in camp.can_launch_pending_match()["message"],
+		"launch blocks the injured prepared starter with a named reason")
+	camp.bench_tactical_fighter(starter.id)
+	var reserve := camp.get_roster()[4]
+	camp.toggle_lineup(reserve)
+
+	var legacy := Snapshot.encode(camp)
+	legacy["pending_match"].erase("bout_id")
+	var migrated := Snapshot.decode(legacy)
+	_expect(migrated != null and migrated.pending_match["bout_id"] == first_id, "legacy prepared card gets its serial-based ID")
+
+	var before := JSON.stringify(Snapshot.encode(camp))
+	_expect(not camp.resolve_match(first_id, {})["ok"] and JSON.stringify(Snapshot.encode(camp)) == before,
+		"unlaunched bout cannot settle")
+	var launch := camp.launch_pending_match()
+	_expect(launch["ok"], "eligible replacement lineup launches")
+	if not launch["ok"]:
+		return
+	var card: Dictionary = launch["bout"]
+	_expect(card["bout_id"] == first_id and card["house_id"] == opponent_id and card["arena"] == arena,
+		"lineup change keeps the same prepared opponent, arena and bout ID")
+	_expect(reserve in card["player"] and starter not in card["player"], "launch uses the current lineup")
+	_expect(not camp.launch_pending_match()["ok"], "already launched card cannot launch twice")
+	var result := _winning_result(card)
+	var wrong_lineup := result.duplicate(true)
+	wrong_lineup["player"][0]["id"] = starter.id
+	_expect(not camp.resolve_match(first_id, wrong_lineup)["ok"], "wrong participants cannot settle the bout")
+	var wrong_casualty := result.duplicate()
+	wrong_casualty["enemy_dead_ids"] = ["unrelated-rival"]
+	_expect(not camp.resolve_match(first_id, wrong_casualty)["ok"], "unrelated rival cannot be reported as a casualty")
+	_expect(camp.resolve_match(first_id, result)["ok"], "valid result settles")
+	_expect(camp.match_history.size() == 1 and camp.day == 2 and reserve.fights == 1 and starter.fights == 0,
+		"one settlement advances the day and only updates actual participants")
+
+	var reloaded := Snapshot.decode(Snapshot.encode(camp))
+	_expect(reloaded != null, "next prepared card survives reload")
+	if reloaded == null:
+		return
+	var second_launch := reloaded.launch_pending_match()
+	_expect(second_launch["ok"], "reload can launch the next card")
+	if not second_launch["ok"]:
+		return
+	var second: Dictionary = second_launch["bout"]
+	_expect(second["bout_id"] != first_id, "next bout receives a new ID")
+	var after := JSON.stringify(Snapshot.encode(reloaded))
+	_expect(not reloaded.resolve_match(first_id, result)["ok"] and JSON.stringify(Snapshot.encode(reloaded)) == after,
+		"replayed result cannot mutate the next launched bout after reload")
+
+
+func _winning_result(card: Dictionary) -> Dictionary:
+	var entries: Array[Dictionary] = []
+	for fighter in card["player"]:
+		entries.append({"id": fighter.id, "alive": true, "hp": 50, "max_hp": 50})
+	return {"player_won": true, "player": entries, "enemy_name": card["enemy_name"]}
 
 
 func _write_fixture(slot: String, contents: String) -> void:

@@ -75,15 +75,10 @@ static func encode(camp: Camp) -> Dictionary:
 	var bout := camp.pending_match.duplicate()
 	if not bout.is_empty():
 		var player_ids: Array[String] = []
-		for fighter in bout["player"]:
-			if camp.find_gladiator(fighter.id) != fighter:
-				# A departed starter invalidates the prepared card. Keep the bracket open.
-				bout.clear()
-				break
+		for fighter in camp.lineup_gladiators():
 			player_ids.append(fighter.id)
-		if not bout.is_empty():
-			bout["player"] = player_ids
-			bout["enemy"] = _encode_fighters(bout["enemy"])
+		bout["player"] = player_ids
+		bout["enemy"] = _encode_fighters(bout["enemy"])
 	data["pending_match"] = bout
 	return data
 
@@ -188,6 +183,8 @@ static func decode(data: Variant) -> Camp:
 		if not _restore_fighters(enemies, bout["enemy"], fighter_ids):
 			return null
 		camp.pending_match = _convert(bout, BOUT)
+		# The previous save format already persisted the next enemy-card serial.
+		camp.pending_match["bout_id"] = bout.get("bout_id", "bout_%d" % (camp._enemy_serial - 1))
 		camp.pending_match["player"] = players
 		camp.pending_match["enemy"] = enemies
 	return camp
@@ -232,9 +229,11 @@ static func _valid_schedule(data: Dictionary, bracket: Variant, bout: Variant) -
 	if not bout.is_empty():
 		if bracket.is_empty() or not _matches(bout, BOUT):
 			return false
+		if data["_enemy_serial"] < 2 or (bout.has("bout_id") and bout["bout_id"] != "bout_%d" % (int(data["_enemy_serial"]) - 1)):
+			return false
 		if bout["tier_index"] != bracket["tier_index"] or bout["round"] != bracket["round"] or bout["rounds"] != bracket["rounds"]:
 			return false
-		if bout["player"].size() != 4 or bout["enemy"].size() != 4 or not _valid_arena_card(bout):
+		if bout["player"].size() > 4 or bout["enemy"].size() != 4 or not _valid_arena_card(bout):
 			return false
 	if data["_next_calendar_day"] < data["day"] or data["_next_calendar_day"] > data["day"] + Camp.CALENDAR_LOOKAHEAD + 7:
 		return false

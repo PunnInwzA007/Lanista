@@ -46,6 +46,7 @@ var _player_cards: Dictionary = {}
 var _enemy_cards: Dictionary = {}
 var _logged_events: int = 0
 var _resolved: bool = false
+var _bout_id: String
 var _pace: float = 1.0
 var _round_active: bool = false
 var _round_elapsed: float = 0.0
@@ -63,15 +64,12 @@ func _ready() -> void:
 	if _camp == null:
 		_build_fatal("Camp state is unavailable.")
 		return
-	if _camp.pending_match.is_empty():
-		var entered: Dictionary = _camp.enter_tournament(0)
-		if not bool(entered.get("ok", false)):
-			_build_fatal(str(entered.get("message", "No match is scheduled.")))
-			return
-	var pending: Dictionary = _camp.pending_match
-	if pending.is_empty():
-		_build_fatal("No match is scheduled.")
+	var launch: Dictionary = _camp.launch_pending_match()
+	if not launch["ok"]:
+		_build_fatal(launch["message"])
 		return
+	var pending: Dictionary = launch["bout"]
+	_bout_id = pending["bout_id"]
 	_engine = CombatEngineScript.new()
 	if not _engine.setup(
 		pending.get("player", []),
@@ -964,7 +962,11 @@ func _finish_match() -> void:
 		_tactic_buttons[tactic_id].disabled = true
 	_return_button.visible = false
 	_update_round_clock()
-	var summary: Dictionary = _camp.resolve_match(_engine.result)
+	var summary: Dictionary = _camp.resolve_match(_bout_id, _engine.result)
+	if not summary["ok"]:
+		_status_label.text = summary["message"]
+		_return_button.visible = true
+		return
 	var outcome := str(_engine.result.get("outcome", ""))
 	var title := "VICTORY" if bool(_engine.result.get("player_won", false)) else "DEFEAT"
 	if outcome == "timeout":
