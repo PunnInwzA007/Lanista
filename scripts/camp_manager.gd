@@ -923,9 +923,11 @@ func _refresh_transfer_market(initial: bool = false) -> void:
 	if initial:
 		for index in mini(4, rival_houses.size()):
 			var house := HousesData.get_house_by_index(index, rival_houses)
+			if house["roster"].size() <= HousesData.STARTER_COUNT:
+				continue
 			var reserve: Dictionary = house["roster"][HousesData.STARTER_COUNT]
 			var fighter := HousesData.make_fighter(reserve, "tm%03d" % _market_serial)
-			_add_market_fighter(fighter, house)
+			_add_market_fighter(fighter, house, reserve["id"])
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _rng.randi()
@@ -943,10 +945,11 @@ func _refresh_transfer_market(initial: bool = false) -> void:
 		_add_market_fighter(fighter, house)
 
 
-func _add_market_fighter(fighter: Gladiator, house: Dictionary) -> void:
+func _add_market_fighter(fighter: Gladiator, house: Dictionary, reserve_id: String = "") -> void:
 	_market_serial += 1
 	transfer_market.append({
 		"gladiator": fighter,
+		"reserve_id": reserve_id,
 		"price": market_value(fighter),
 		"house_id": house["id"],
 		"house_name": house["name"],
@@ -1026,6 +1029,14 @@ func reject_transfer_offer(offer_id: String) -> void:
 			return
 
 
+func rival_reserve_index(house_id: String, reserve_id: String) -> int:
+	var roster: Array = get_rival_house(house_id).get("roster", [])
+	for index in range(HousesData.STARTER_COUNT, roster.size()):
+		if roster[index]["id"] == reserve_id:
+			return index
+	return -1
+
+
 func buy_market_gladiator(market_id: String) -> Dictionary:
 	for index in transfer_market.size():
 		var entry: Dictionary = transfer_market[index]
@@ -1035,6 +1046,13 @@ func buy_market_gladiator(market_id: String) -> Dictionary:
 		var price := int(entry.get("price", 0))
 		if gold < price:
 			return {"ok": false, "message": "That transfer costs %d gold." % price}
+		var reserve_id: String = entry.get("reserve_id", "")
+		if not reserve_id.is_empty():
+			var house_id: String = entry["house_id"]
+			var reserve_index := rival_reserve_index(house_id, reserve_id)
+			if reserve_index < 0:
+				return {"ok": false, "message": "That fighter is no longer on the rival roster."}
+			get_rival_house(house_id)["roster"].remove_at(reserve_index)
 		gold -= price
 		transfer_market.remove_at(index)
 		fighter.ensure_tactical_defaults()

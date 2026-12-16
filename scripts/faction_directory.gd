@@ -101,7 +101,7 @@ func _show_region(region_id: String) -> void:
 func _show_house(house: Dictionary) -> void:
 	var lines := PackedStringArray([
 		house["name"], "%s · %s" % [house["home"], RegionsData.region_name(house["region"])],
-		"“%s”" % house["motto"], "", house["identity"], house["tendencies"], "", "Founding squad",
+		"“%s”" % house["motto"], "", house["identity"], house["tendencies"], "", "Current squad",
 	])
 	var roster: Array = house["roster"]
 	for index in roster.size():

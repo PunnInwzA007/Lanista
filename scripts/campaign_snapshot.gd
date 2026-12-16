@@ -54,6 +54,7 @@ static func encode(camp: Camp) -> Dictionary:
 	var data := _capture(camp, CAMPAIGN_FIELDS)
 	data["last_match_summary"] = camp.last_match_summary
 	data["calendar"] = camp.calendar
+	data["rival_transfer_links"] = true
 	data["rival_baseline"] = Camp.HousesData.split_baseline(camp.rival_houses)
 	data["tournament"] = camp.tournament
 	data["rng_state"] = str(camp._rng.state)
@@ -156,8 +157,17 @@ static func decode(data: Variant) -> Camp:
 		if not _restore_fighters(market_fighters, [row["gladiator"]], fighter_ids):
 			return null
 		var item: Dictionary = _convert(row, MARKET)
+		if row.has("reserve_id") and not row["reserve_id"] is String:
+			return null
+		var market_fighter := market_fighters[0]
+		var reserve_id: String = row.get("reserve_id", _legacy_reserve_id(camp, market_fighter, row["house_id"]))
+		if not reserve_id.is_empty() and camp.rival_reserve_index(row["house_id"], reserve_id) < 0:
+			return null
+		item["reserve_id"] = reserve_id
 		item["gladiator"] = market_fighters[0]
 		camp.transfer_market.append(item)
+	if not data.get("rival_transfer_links", false):
+		_reconcile_legacy_purchases(camp)
 	for id in fighter_ids:
 		if not _serial_follows(id, "g", camp.scout._next_id) or not _serial_follows(id, "tm", camp._market_serial):
 			return null
@@ -175,6 +185,32 @@ static func decode(data: Variant) -> Camp:
 		camp.pending_match["player"] = players
 		camp.pending_match["enemy"] = enemies
 	return camp
+
+
+# The first four market IDs were the only baseline reserve listings in old saves.
+static func _legacy_reserve_id(camp: Camp, fighter: Gladiator, house_id: String) -> String:
+	var house := camp.get_rival_house(house_id)
+	var position := camp.rival_houses.find(house)
+	if position < 0 or position >= 4 or fighter.id != "tm%03d" % (position + 1):
+		return ""
+	var roster: Array = house["roster"]
+	for index in range(Camp.HousesData.STARTER_COUNT, roster.size()):
+		var row: Dictionary = roster[index]
+		if fighter.first_name == row["first_name"] and fighter.last_name == row["last_name"] and fighter.region == row["region"]:
+			return row["id"]
+	return ""
+
+
+static func _reconcile_legacy_purchases(camp: Camp) -> void:
+	for index in mini(4, camp.rival_houses.size()):
+		var fighter: Gladiator = camp.find_gladiator("tm%03d" % (index + 1))
+		var house: Dictionary = camp.rival_houses[index]
+		if fighter == null or not fighter.history.has("Signed from %s." % house["name"]):
+			continue
+		var reserve_id := _legacy_reserve_id(camp, fighter, house["id"])
+		var reserve_index := camp.rival_reserve_index(house["id"], reserve_id)
+		if reserve_index >= 0:
+			house["roster"].remove_at(reserve_index)
 
 
 static func _valid_schedule(data: Dictionary, bracket: Variant, bout: Variant) -> bool:

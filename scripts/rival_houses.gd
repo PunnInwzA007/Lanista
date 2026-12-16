@@ -131,7 +131,7 @@ static func valid_houses(houses: Variant) -> bool:
 		if not (strength is float or strength is int) or not (strength >= 0.5 and strength <= 1.5):
 			return false
 		var roster: Variant = house.get("roster")
-		if not roster is Array or roster.size() < STARTER_COUNT + 1:
+		if not roster is Array or roster.size() < STARTER_COUNT:
 			return false
 		var starters := {}
 		for index in roster.size():

@@ -55,6 +55,7 @@ func _run() -> void:
 		_check_rival_bout(first, second)
 	_check_scouting(seasoned, second)
 	_check_save_compatibility(state, first)
+	_check_reserve_transfer(state)
 
 	var screen := load("res://scenes/camp_screen.tscn").instantiate() as Control
 	state.camp = first
@@ -180,6 +181,42 @@ func _check_save_compatibility(state: Node, camp: CampManager) -> void:
 		_expect(legacy["camp"].rival_houses[0]["name"] == installed_house_name, "legacy saves receive the installed roster baseline")
 		_expect(legacy["camp"].calendar == camp.calendar and legacy["camp"].house_records == camp.house_records, "legacy calendar and standings survive")
 	camp.rival_houses[0]["name"] = installed_house_name
+
+
+func _check_reserve_transfer(state: Node) -> void:
+	var camp := CampManager.new(4321)
+	camp.start_campaign("Transfer Test", "patron", "rookies")
+	var store: Store = state.saves
+	var listing: Dictionary = camp.transfer_market[0]
+	var house_id: String = listing["house_id"]
+	var reserve_id: String = listing["reserve_id"]
+	var market_id: String = listing["gladiator"].id
+	var price: int = listing["price"]
+	camp.gold = price - 1
+	_expect(not camp.buy_market_gladiator(market_id)["ok"] and camp.rival_reserve_index(house_id, reserve_id) >= 0,
+		"failed purchase keeps ownership")
+	camp.gold = price + 13
+	_expect(store.save_slot("before-transfer", camp)["ok"], "save an active reserve listing")
+	var loaded := store.load_slot("before-transfer")
+	_expect(loaded["ok"], "reload a linked reserve listing")
+	if not loaded["ok"]:
+		return
+	camp = loaded["camp"]
+	_expect(camp.buy_market_gladiator(market_id)["ok"] and camp.gold == 13, "transfer charges the listed price once")
+	_expect(not camp.buy_market_gladiator(market_id)["ok"] and camp.gold == 13, "repeat purchase cannot charge again")
+	for day in 12:
+		camp.advance_day()
+		_expect(camp.rival_reserve_index(house_id, reserve_id) == -1, "day advancement preserves reserve removal")
+	_expect(camp.find_gladiator(market_id) != null, "player owns the fighter")
+	_expect(store.save_slot("after-transfer", camp)["ok"], "save a house with no reserves")
+	var restored := store.load_slot("after-transfer")
+	_expect(restored["ok"], "load a house with no reserves")
+	if restored["ok"]:
+		var restored_camp: CampManager = restored["camp"]
+		_expect(restored_camp.rival_reserve_index(house_id, reserve_id) == -1
+			and restored_camp.find_gladiator(market_id) != null, "save preserves sole player ownership")
+	var fresh := CampManager.new(4321)
+	_expect(fresh.rival_reserve_index(house_id, reserve_id) >= 0, "transfer does not mutate the installed baseline")
 
 
 func _check_directory(screen: Control, camp: CampManager) -> void:

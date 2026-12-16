@@ -30,7 +30,7 @@ func _ready() -> void:
 	padding.add_child(column)
 	var heading := _wrapped_label(_house["name"], 20, Color(_house["color"]))
 	column.add_child(heading)
-	column.add_child(_wrapped_label("%s  ·  %s  ·  Founding squad" % [
+	column.add_child(_wrapped_label("%s  ·  %s  ·  Current squad" % [
 		_house["home"], RegionsData.region_name(_house["region"]),
 	], 11, UI.MUTED))
 
