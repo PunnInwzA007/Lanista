@@ -2,7 +2,7 @@ extends RefCounted
 ## Read the canonical baseline once per process without changing user state.
 
 const PATH := "res://data/initial/initial_database.json"
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
 
 static var _document := _read_document()
 

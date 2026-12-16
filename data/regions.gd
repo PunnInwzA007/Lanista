@@ -57,13 +57,19 @@ static var REGIONS := _load_baseline()
 
 
 static func _load_baseline() -> Dictionary:
-	var rows: Variant = InitialDatabase.section("regions")
+	var source: Variant = InitialDatabase.section("regions")
+	if not source is Dictionary:
+		return {}
+	var rows: Dictionary = source.duplicate(true)
 	if not rows is Dictionary or rows.size() != REGION_ORDER.size():
 		return {}
 	for region_id in REGION_ORDER:
 		var region: Variant = rows.get(region_id)
-		if not region is Dictionary:
+		if not region is Dictionary or not region.get("recruit_pool") is Dictionary:
 			return {}
+		# Keep the gameplay-facing region shape for scouting and existing UI.
+		region.merge(region["recruit_pool"], true)
+		region.erase("recruit_pool")
 		for key in ["name", "blurb"]:
 			if not region.get(key) is String or region[key].is_empty():
 				return {}

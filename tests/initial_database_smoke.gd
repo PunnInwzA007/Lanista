@@ -26,7 +26,13 @@ func _run() -> void:
 	var raw: Variant = JSON.parse_string(FileAccess.get_file_as_string(InitialDatabase.PATH))
 	_expect(raw is Dictionary and raw.get("version") == InitialDatabase.FORMAT_VERSION, "canonical envelope version")
 	if raw is Dictionary:
-		_expect(raw.get("houses") == baseline and raw.get("regions") == RegionsData.REGIONS, "both catalogs come from the canonical file")
+		_expect(HousesData.join_baseline(raw) == baseline and raw["regions"].keys() == RegionsData.REGIONS.keys(), "both catalogs come from the canonical file")
+		var broken: Dictionary = raw.duplicate(true)
+		broken["house_rosters"][0]["gladiator_id"] = "missing_fighter"
+		_expect(HousesData.join_baseline(broken).is_empty(), "reject dangling roster foreign keys")
+		broken = raw.duplicate(true)
+		broken["house_rosters"][1]["tactical_slot"] = broken["house_rosters"][0]["tactical_slot"]
+		_expect(HousesData.join_baseline(broken).is_empty(), "reject conflicting lineup positions")
 	_expect(baseline.size() == 8 and RegionsData.REGIONS.size() == 6, "eight houses and six regions from disk")
 	_expect(JSON.stringify(first.rival_houses) == JSON.stringify(second.rival_houses), "fixed rival baseline across seeds")
 	_expect(JSON.stringify(first.rival_houses) == JSON.stringify(baseline), "campaign starts from the file baseline")
@@ -153,8 +159,18 @@ func _check_save_compatibility(state: Node, camp: CampManager) -> void:
 	if not raw is Dictionary:
 		_expect(false, "read legacy fixture envelope")
 		return
+	var prior := raw.duplicate(true) as Dictionary
+	prior["game_version"] = "0.2.2"
+	prior["campaign"].erase("rival_baseline")
+	prior["campaign"]["rival_houses"] = camp.rival_houses
+	var older_file := FileAccess.open(_directory.path_join("prior.json"), FileAccess.WRITE)
+	older_file.store_string(JSON.stringify(prior, "\t", false, true))
+	older_file.close()
+	var older := store.load_slot("prior")
+	_expect(older["ok"] and older["camp"].rival_houses[0]["name"] == "Campaign-local baseline",
+		"v0.2.2 embedded baselines retain their saved squads")
 	raw["game_version"] = "0.2.0"
-	raw["campaign"].erase("rival_houses")
+	raw["campaign"].erase("rival_baseline")
 	var file := FileAccess.open(_directory.path_join("legacy.json"), FileAccess.WRITE)
 	file.store_string(JSON.stringify(raw, "\t", false, true))
 	file.close()

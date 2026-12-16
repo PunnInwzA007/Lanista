@@ -93,6 +93,11 @@ func _ready() -> void:
 	_update_round_clock()
 	_status_label.text = "The gate is open. The first round begins shortly."
 	_intermission = 1.2
+	var default_pace := GameState.settings.combat_pace()
+	if default_pace < 0:
+		_fast_forward_match()
+	elif default_pace != 1:
+		_on_speed_pressed(default_pace)
 
 
 func _process(delta: float) -> void:

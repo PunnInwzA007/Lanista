@@ -243,6 +243,16 @@ func _build_header() -> Control:
 	advance.pressed.connect(_on_advance_day)
 	UI.style_header_action(advance)
 	actions.add_child(advance)
+	var settings := Button.new()
+	settings.text = "SETTINGS"
+	settings.pressed.connect(GameState.open_settings.bind(self))
+	UI.style_header_action(settings)
+	actions.add_child(settings)
+	var menu := Button.new()
+	menu.text = "MAIN MENU"
+	menu.pressed.connect(_open_quit_to_title)
+	UI.style_header_action(menu)
+	actions.add_child(menu)
 
 	_roster_count_label = UI.label("4 FIGHTERS", 11, UI.MUTED)
 	_roster_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2360,3 +2370,9 @@ func _on_save_slot(slot: String) -> void:
 func _save_to_slot(slot: String) -> void:
 	var result := GameState.save_slot(slot)
 	_set_status(result["message"], "success" if result["ok"] else "warning")
+
+
+func _open_quit_to_title() -> void:
+	var dialog := preload("res://scripts/quit_to_title.gd").new()
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(460, 166))

@@ -30,6 +30,8 @@ func _run() -> void:
 			_capture("responsive_1024_" + section_label.to_lower().replace(" ", "_").replace("&", "and"))
 	if DisplayServer.get_name() != "headless":
 		await _capture_rival(camp_scene, "responsive_1024_rival")
+		await _capture_dialog(camp_scene, "SETTINGS", "SettingsOverlay", "responsive_1024_settings")
+		await _capture_dialog(camp_scene, "MAIN MENU", "QuitToTitle", "responsive_1024_main_menu")
 		var handbook := _find_button("HANDBOOK & MEMORIAL")
 		if handbook != null:
 			handbook.pressed.emit()
@@ -49,6 +51,8 @@ func _run() -> void:
 		print("RESPONSIVE: fullscreen viewport=%s root=%s" % [root.size, camp_scene.size])
 		_capture("responsive_fullscreen_camp")
 		await _capture_rival(camp_scene, "responsive_fullscreen_rival")
+		await _capture_dialog(camp_scene, "SETTINGS", "SettingsOverlay", "responsive_fullscreen_settings")
+		await _capture_dialog(camp_scene, "MAIN MENU", "QuitToTitle", "responsive_fullscreen_main_menu")
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		DisplayServer.window_set_size(Vector2i(1024, 600))
 		await process_frame
@@ -81,6 +85,20 @@ func _run() -> void:
 			DirAccess.remove_absolute(directory.path_join("slot-1.json"))
 			DirAccess.remove_absolute(directory)
 	quit(0)
+
+
+func _capture_dialog(screen: Control, button_label: String, dialog_name: String, image_label: String) -> void:
+	var button := _find_button(button_label)
+	if button == null:
+		return
+	button.pressed.emit()
+	await process_frame
+	await process_frame
+	var dialog := screen.get_node_or_null(dialog_name) as Window
+	if dialog != null:
+		_capture(image_label)
+		dialog.close_requested.emit()
+		await process_frame
 
 
 func _capture_rival(screen: Control, label: String) -> void:

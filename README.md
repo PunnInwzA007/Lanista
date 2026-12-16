@@ -2,7 +2,7 @@
 
 Lanista is a single-player ludus (gladiator school) management game built in Godot. You found a house, manage a roster through training, injuries, scouting, and transfers, then send four gladiators into round-based 4v4 auto-battles on an arena circuit.
 
-The project is at version **0.2.2**.
+The project is at version **0.2.3**.
 
 ## Gameplay
 
@@ -57,9 +57,11 @@ Choose **Save Campaign** from the camp header to write to one of three slots. Oc
 
 Saves preserve the roster, tactics, scout reports, transfers, calendar, circuit, and tournament progress. A prepared bout resumes from its opening. If a fighter on a prepared card has since left the roster, the tournament remains open for a new lineup. Save and load are available outside the arena.
 
+Use **Main Menu** in camp to save and return to the title, leave without saving, or cancel. Settings are available from the title and camp. Display mode and window resolution apply immediately. The combat speed preference applies when each bout starts (Normal ×1, Fast ×5, or Instant). Preferences are stored separately in `user://settings.json`.
+
 ## Initial database
 
-The game reads `data/initial/initial_database.json` once per launch. Its `version` identifies the baseline schema. The `regions` map contains six regional identities, perks, and recruit pools. The `houses` array contains eight rival houses, each with a region, four starters, and a reserve. A fighter record holds a stable ID, five attributes, a tactical slot and role, and nine affinity scores. The opening transfer listings use four of these reserves. Later listings can contain newly generated fighters.
+The game reads `data/initial/initial_database.json` once per launch. Schema version 2 separates `regions`, `houses`, and `gladiators` from `house_rosters`. Region IDs link houses and gladiators to regional catalogs. Roster rows link a house ID and a gladiator ID to starter/reserve status, a tactical role, and a slot for starters. The loader validates these links before building the campaign's squads.
 
 New campaigns copy the installed rival baseline. Existing saves that contain a baseline continue using their saved copy. Older v0.2.x slots without a stored baseline use the installed one for future rivals and keep any bout already prepared. To edit or replace the baseline, preserve region and house IDs for campaign continuity and restart the game. When exporting, include `data/initial/initial_database.json` in the export preset's non-resource file filter.
 
@@ -80,6 +82,7 @@ godot --headless --path . --script res://tests/responsive_check.gd
 godot --headless --path . --script res://tests/save_smoke.gd
 godot --headless --path . --script res://tests/initial_database_smoke.gd
 godot --headless --path . --script res://tests/load_inspect_smoke.gd
+godot --headless --path . --script res://tests/session_settings_smoke.gd
 ```
 
 | Script | Focus |
@@ -94,8 +97,9 @@ godot --headless --path . --script res://tests/load_inspect_smoke.gd
 | `save_smoke.gd` | Campaign round trip, deterministic continuation, slot operations, invalid saves, and the save/load menus |
 | `initial_database_smoke.gd` | Fixed rivals, random player/scout generation, faction directory, legacy save compatibility, and header geometry |
 | `load_inspect_smoke.gd` | Load picker states, valid slot restoration, title geometry, and rival standings inspection |
+| `session_settings_smoke.gd` | Settings persistence, combat pacing, and return-to-title flows |
 
-All ten scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
+All eleven scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
 
 ## Project structure
 

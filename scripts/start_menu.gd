@@ -172,6 +172,12 @@ func _build_setup_panel() -> Control:
 	UI.style_header_action(load_menu, true)
 	load_menu.custom_minimum_size.y = 36
 	actions.add_child(load_menu)
+	var settings := Button.new()
+	settings.text = "SETTINGS"
+	UI.style_header_action(settings)
+	settings.custom_minimum_size = Vector2(100, 36)
+	settings.pressed.connect(GameState.open_settings.bind(self))
+	actions.add_child(settings)
 	var quit := Button.new()
 	quit.text = "QUIT"
 	quit.pressed.connect(func(): get_tree().quit())

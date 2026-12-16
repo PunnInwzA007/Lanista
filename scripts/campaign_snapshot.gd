@@ -54,7 +54,7 @@ static func encode(camp: Camp) -> Dictionary:
 	var data := _capture(camp, CAMPAIGN_FIELDS)
 	data["last_match_summary"] = camp.last_match_summary
 	data["calendar"] = camp.calendar
-	data["rival_houses"] = camp.rival_houses
+	data["rival_baseline"] = Camp.HousesData.split_baseline(camp.rival_houses)
 	data["tournament"] = camp.tournament
 	data["rng_state"] = str(camp._rng.state)
 	data["scout"] = {
@@ -126,7 +126,9 @@ static func decode(data: Variant) -> Camp:
 	var camp := Camp.new(1)
 	# Existing v1 saves predate the baseline database. Keep their campaign
 	# progress and load the installed baseline for future rival bouts.
-	if data.has("rival_houses"):
+	if data.has("rival_baseline"):
+		camp.rival_houses = Camp.HousesData.join_baseline(data["rival_baseline"])
+	elif data.has("rival_houses"):
 		if not Camp.HousesData.valid_houses(data["rival_houses"]):
 			return null
 		camp.rival_houses = data["rival_houses"].duplicate(true)
