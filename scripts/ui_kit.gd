@@ -160,3 +160,34 @@ static func style_secondary_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", BG)
 	button.add_theme_color_override("font_focus_color", GOLD_BRIGHT)
 	button.add_theme_font_size_override("font_size", 12)
+
+static func style_header_action(button: Button, emphasized: bool = false) -> void:
+	button.flat = false
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.custom_minimum_size.y = 30
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.focus_mode = Control.FOCUS_ALL
+	var outline := Color("#826a43") if emphasized else BORDER
+	var states := {
+		"normal": panel_style(CARD, outline, 5),
+		"hover": panel_style(Color("#392c20"), GOLD, 5),
+		"pressed": panel_style(Color("#493823"), GOLD, 5),
+		"disabled": panel_style(CARD_INNER, BORDER, 5),
+	}
+	states["hover_pressed"] = states["pressed"]
+	for state in states:
+		var frame: StyleBoxFlat = states[state]
+		frame.content_margin_left = 11
+		frame.content_margin_right = 11
+		frame.content_margin_top = 5
+		frame.content_margin_bottom = 5
+		button.add_theme_stylebox_override(state, frame)
+	var focus := panel_style(Color.TRANSPARENT, GOLD_BRIGHT, 5, 2)
+	focus.draw_center = false
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_font_size_override("font_size", 11)
+	button.add_theme_color_override("font_color", GOLD_BRIGHT if emphasized else TEXT)
+	button.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
+	button.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
+	button.add_theme_color_override("font_focus_color", GOLD_BRIGHT)
+	button.add_theme_color_override("font_disabled_color", DIM)

@@ -57,6 +57,17 @@ Choose **Save Campaign** from the camp header to write to one of three slots. Oc
 
 Saves preserve the roster, tactics, scout reports, transfers, calendar, circuit, and tournament progress. A prepared bout resumes from its opening. If a fighter on a prepared card has since left the roster, the tournament remains open for a new lineup. Save and load are available outside the arena.
 
+## Initial database
+
+The versioned JSON files in `data/initial/` are loaded when the game starts.
+
+- `regions.json` contains the six regional identities, scouting tendencies, perks and recruit generation pools.
+- `rival_houses.json` contains eight houses with stable IDs, home regions, four starters and a reserve per house. Each fighter has fixed attributes, an assigned slot and role, and nine affinity scores. The opening transfer listings use four of these reserves. Later listings can contain newly generated fighters.
+
+New campaigns copy the installed rival baseline. Existing saves that contain a baseline continue using their saved copy. Older v0.2.0 slots use the installed baseline for future rivals and keep any bout already prepared. To edit or replace the baseline, preserve region and house IDs for campaign continuity and restart the game. When exporting, include `data/initial/*.json` in the export preset's non-resource file filter.
+
+In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad.
+
 ## Tests
 
 The test scripts extend `SceneTree` and can be run from the project root:
@@ -70,6 +81,7 @@ godot --headless --path . --script res://tests/ui_smoke.gd
 godot --headless --path . --script res://tests/upgrade_ui_smoke.gd
 godot --headless --path . --script res://tests/responsive_check.gd
 godot --headless --path . --script res://tests/save_smoke.gd
+godot --headless --path . --script res://tests/initial_database_smoke.gd
 ```
 
 | Script | Focus |
@@ -82,15 +94,18 @@ godot --headless --path . --script res://tests/save_smoke.gd
 | `upgrade_ui_smoke.gd` | Manual EXP upgrade popup |
 | `responsive_check.gd` | Window-size and screenshot probe |
 | `save_smoke.gd` | Campaign round trip, deterministic continuation, slot operations, invalid saves, and the save/load menus |
+| `initial_database_smoke.gd` | Fixed rivals, random player/scout generation, faction directory, legacy save compatibility, and header geometry |
 
-All eight scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
+All nine scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
 
 ## Project structure
 
 ```text
 project.godot              Godot project configuration and autoload
 data/
-  regions.gd               Regional name, appearance, history, trait, and class data
+  initial/                 Versioned region and rival house JSON
+  initial_database.gd      Versioned baseline file reader
+  regions.gd               Regional catalog and appearance lookup
 scenes/
   start_menu.tscn/.gd      New-campaign setup (main scene)
   camp_screen.tscn/.gd     Camp, squad, tactics, training, scouting, and schedule UI
@@ -108,7 +123,8 @@ scripts/
   tactical_roles.gd        3x3 grid and nine row-locked tactical roles
   tactics.gd               Five battle postures
   arena_conditions.gd      Arena modifiers
-  rival_houses.gd          Rival ludus houses
+  rival_houses.gd          Rival baseline validation and fighter creation
+  faction_directory.gd     Read-only handbook directory
   facilities.gd            Facility definitions and costs
   start_menu.gd            Campaign setup logic
   scout_test.gd            Standalone scouting bench logic

@@ -26,6 +26,25 @@ func _run() -> void:
 			await process_frame
 			await process_frame
 			_capture("responsive_1024_" + section_label.to_lower().replace(" ", "_").replace("&", "and"))
+	if DisplayServer.get_name() != "headless":
+		var factions := _find_button("FACTIONS & REGIONS")
+		if factions != null:
+			factions.pressed.emit()
+			await process_frame
+			await process_frame
+			_capture("responsive_1024_factions")
+			var directory := camp_scene.get_node_or_null("FactionDirectory") as Window
+			if directory != null:
+				directory.close_requested.emit()
+				await process_frame
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		await process_frame
+		await process_frame
+		print("RESPONSIVE: fullscreen viewport=%s root=%s" % [root.size, camp_scene.size])
+		_capture("responsive_fullscreen_camp")
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_size(Vector2i(1024, 600))
+		await process_frame
 	camp_scene.queue_free()
 	await process_frame
 	var menu_scene = load("res://scenes/start_menu.tscn").instantiate()
@@ -34,11 +53,11 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	_capture("responsive_1024_start")
-	DisplayServer.window_set_size(Vector2i(1600, 900))
+	DisplayServer.window_set_size(Vector2i(1920, 1080))
 	await process_frame
 	await process_frame
 	print("RESPONSIVE: wide viewport=%s root=%s" % [str(root.size), str(menu_scene.size)])
-	_capture("responsive_1600_start")
+	_capture("responsive_1920_start")
 	quit(0)
 
 

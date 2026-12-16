@@ -97,6 +97,7 @@ const TOURNAMENTS := [
 ]
 
 var scout
+var rival_houses: Array = HousesData.new_campaign_houses()
 var gold: int = STARTING_GOLD
 var reputation: int = STARTING_REPUTATION
 var day: int = 1
@@ -152,7 +153,7 @@ func _init(seed_value: int = 0) -> void:
 
 
 func _init_circuit() -> void:
-	for house in HousesData.HOUSES:
+	for house in rival_houses:
 		house_records[str(house.get("id", ""))] = {
 			"wins": 0,
 			"losses": 0,
@@ -164,6 +165,10 @@ func _init_circuit() -> void:
 
 func circuit_record_text() -> String:
 	return "%d-%d  /  %d pts" % [int(circuit.get("wins", 0)), int(circuit.get("losses", 0)), int(circuit.get("points", 0))]
+
+
+func get_rival_house(house_id: String) -> Dictionary:
+	return HousesData.get_house(house_id, rival_houses)
 
 
 func get_circuit_standings() -> Array[Dictionary]:
@@ -178,7 +183,7 @@ func get_circuit_standings() -> Array[Dictionary]:
 		"is_player": true,
 		"color": "#d3b16b",
 	}]
-	for house in HousesData.HOUSES:
+	for house in rival_houses:
 		var house_id := str(house.get("id", ""))
 		var record: Dictionary = house_records.get(house_id, {})
 		rows.append({
@@ -225,7 +230,7 @@ func _apply_circuit_result(house_id: String, won: bool) -> void:
 
 func _simulate_background_circuit(exclude_house_id: String) -> void:
 	var available: Array = []
-	for house in HousesData.HOUSES:
+	for house in rival_houses:
 		var house_id := str(house.get("id", ""))
 		if house_id != exclude_house_id:
 			available.append(house)
@@ -283,7 +288,7 @@ func seed_founding_roster(count: int = 8, tier_id: String = "") -> void:
 	for fighter in scout.roster:
 		_assign_relationship(fighter)
 	_sync_tactical_grid()
-	_refresh_transfer_market()
+	_refresh_transfer_market(true)
 	_log("Eight founding gladiators answer %s's call." % house_name)
 	state_changed.emit()
 
@@ -329,6 +334,9 @@ func selected_region() -> String:
 
 
 func select_region(region_id: String) -> bool:
+	if not RegionsData.REGIONS.has(region_id):
+		return false
+	report_expiry.clear()
 	return scout.select_region(region_id)
 
 
@@ -375,10 +383,8 @@ func _cap_scout_stars(fighter, cap: float) -> void:
 func scout_region(region_id: String, count: int = 0) -> Array:
 	if scout_level <= 0:
 		return []
-	if not scout.select_region(region_id):
-		return []
 	var run_cost := scout_run_cost()
-	if gold < run_cost:
+	if gold < run_cost or not select_region(region_id):
 		return []
 	gold -= run_cost
 	if count <= 0:
@@ -910,34 +916,47 @@ func get_transfer_offers() -> Array[Dictionary]:
 	return transfer_offers
 
 
-func _refresh_transfer_market() -> void:
+func _refresh_transfer_market(initial: bool = false) -> void:
 	transfer_market.clear()
+	if rival_houses.is_empty():
+		return
+	if initial:
+		for index in mini(4, rival_houses.size()):
+			var house := HousesData.get_house_by_index(index, rival_houses)
+			var reserve: Dictionary = house["roster"][HousesData.STARTER_COUNT]
+			var fighter := HousesData.make_fighter(reserve, "tm%03d" % _market_serial)
+			_add_market_fighter(fighter, house)
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _rng.randi()
 	var market_scout := ScoutManagerScript.new(int(rng.randi()))
-	var regions := ["rome", "britain", "siam", "africa", "germania", "middle_east"]
+	var regions := RegionsData.REGION_ORDER
 	for index in 4:
 		market_scout.select_region(str(regions[index % regions.size()]))
-		var batch: Array = market_scout.scout(1)
+		var batch := market_scout.scout(1)
 		if batch.is_empty():
 			continue
-		var fighter = batch[0]
+		var fighter: Gladiator = batch[0]
 		fighter.id = "tm%03d" % _market_serial
-		_market_serial += 1
 		fighter.ensure_tactical_defaults()
-		var house := HousesData.get_house_by_index(_market_serial + index)
-		var price := market_value(fighter)
-		transfer_market.append({
-			"gladiator": fighter,
-			"price": price,
-			"house_id": str(house.get("id", "")),
-			"house_name": str(house.get("name", "Rival House")),
-			"house_color": str(house.get("color", "#d3b16b")),
-		})
-	market_scout.clear_recruits()
+		var house := HousesData.get_house_by_index(_market_serial + 1 + index, rival_houses)
+		_add_market_fighter(fighter, house)
+
+
+func _add_market_fighter(fighter: Gladiator, house: Dictionary) -> void:
+	_market_serial += 1
+	transfer_market.append({
+		"gladiator": fighter,
+		"price": market_value(fighter),
+		"house_id": house["id"],
+		"house_name": house["name"],
+		"house_color": house["color"],
+	})
 
 
 func _process_transfer_market() -> void:
+	if rival_houses.is_empty():
+		return
 	for fighter_id in transfer_listings.keys():
 		var fighter = find_gladiator(str(fighter_id))
 		if fighter == null:
@@ -961,7 +980,7 @@ func _process_transfer_market() -> void:
 				break
 		if already:
 			continue
-		var house := HousesData.get_house_by_index(_rng.randi_range(0, HousesData.HOUSES.size() - 1))
+		var house := HousesData.get_house_by_index(_rng.randi_range(0, rival_houses.size() - 1), rival_houses)
 		transfer_offers.append({
 			"id": "offer_%03d" % _offer_serial,
 			"fighter_id": str(fighter_id),
@@ -1160,17 +1179,9 @@ func accept_calendar_event(event_id: String) -> Dictionary:
 		return {"ok": false, "message": "That offer is already %s." % str(event.get("status", ""))}
 	if int(event.get("day", 0)) != day:
 		return {"ok": false, "message": "Advance to day %d to enter that event." % int(event.get("day", 0))}
-	var result := enter_tournament(int(event.get("tier_index", 0)))
+	var result := _enter_tournament(int(event.get("tier_index", 0)), event_id)
 	if bool(result.get("ok", false)):
 		event["status"] = "entered"
-		tournament["event_id"] = event_id
-		if not pending_match.is_empty():
-			pending_match["enemy_name"] = str(event.get("opponent_name", pending_match.get("enemy_name", "")))
-			pending_match["house_id"] = str(event.get("house_id", pending_match.get("house_id", "")))
-			pending_match["house_name"] = str(event.get("house_name", pending_match.get("house_name", "")))
-			pending_match["house_color"] = str(event.get("house_color", pending_match.get("house_color", "#d3b16b")))
-			if event.has("arena"):
-				pending_match["arena"] = event.get("arena", {}).duplicate(true)
 		_log("Accepted the day %d %s against %s." % [day, str(event.get("tier_name", "event")), str(event.get("opponent_name", "the challengers"))])
 		state_changed.emit()
 	return result
@@ -1198,7 +1209,7 @@ func _ensure_calendar() -> void:
 			var pattern_index := (target_day - 1) % CALENDAR_TIER_PATTERN.size()
 			var tier_index := int(CALENDAR_TIER_PATTERN[pattern_index])
 			var tier: Dictionary = TOURNAMENTS[tier_index]
-			var house := HousesData.get_house_by_index(_calendar_serial)
+			var house := HousesData.get_house_by_index(_calendar_serial, rival_houses)
 			var condition := ArenaData.random_condition(_rng)
 			calendar.append({
 				"id": "evt_%03d" % _calendar_serial,
@@ -1260,6 +1271,12 @@ func can_enter_tournament(index: int) -> Dictionary:
 
 
 func enter_tournament(index: int) -> Dictionary:
+	return _enter_tournament(index, "")
+
+
+func _enter_tournament(index: int, event_id: String) -> Dictionary:
+	if rival_houses.is_empty():
+		return {"ok": false, "message": "The initial rival database is unavailable."}
 	var check := can_enter_tournament(index)
 	if not bool(check.get("ok", false)):
 		return check
@@ -1273,9 +1290,12 @@ func enter_tournament(index: int) -> Dictionary:
 		"rounds": CHAMPION_ROUNDS,
 		"entry_paid": entry,
 	}
+	if not event_id.is_empty():
+		tournament["event_id"] = event_id
 	_log("Entered the %s. Entry paid: %d gold." % [str(tier.get("name", "")), entry])
 	if not _prepare_pending_match():
 		tournament = {}
+		gold += entry
 		return {"ok": false, "message": "Could not assemble the bracket."}
 	state_changed.emit()
 	return {"ok": true, "message": "%s begins. Round 1: %s." % [str(tier.get("name", "")), str(pending_match.get("enemy_name", ""))]}
@@ -1289,9 +1309,14 @@ func _prepare_pending_match() -> bool:
 	var tier: Dictionary = TOURNAMENTS[tier_index]
 	var round_number := int(tournament.get("round", 1))
 	var strength := float(tier.get("strength", 1.0)) + (round_number - 1) * 0.05
-	var enemies := _generate_enemies(strength)
-	var house := HousesData.get_house_by_index(_enemy_serial)
-	var condition := ArenaData.random_condition(_rng)
+	var event := find_calendar_event(str(tournament.get("event_id", "")))
+	var house := get_rival_house(str(event.get("house_id", "")))
+	if house.is_empty():
+		house = HousesData.get_house_by_index(_enemy_serial + 1, rival_houses)
+	if house.is_empty():
+		return false
+	var condition: Dictionary = event["arena"].duplicate(true) if event.has("arena") else ArenaData.random_condition(_rng)
+	var enemies := _generate_enemies(house, strength)
 	pending_match = {
 		"tier_index": tier_index,
 		"tier_name": str(tier.get("name", "")),
@@ -1323,20 +1348,15 @@ func prepare_pending_match() -> Dictionary:
 	return {"ok": true, "message": "Next bout ready: " + str(pending_match.get("enemy_name", ""))}
 
 
-func _generate_enemies(strength: float) -> Array[Gladiator]:
-	var region_id := str(RegionsData.REGION_ORDER[_rng.randi_range(0, RegionsData.REGION_ORDER.size() - 1)])
-	var temp_scout = ScoutManagerScript.new(_rng.randi_range(1, 999999))
-	temp_scout.select_region(region_id)
-	var batch: Array = temp_scout.scout(4)
-	var roles := ["Iron Wall", "Reaper", "Viper", "Harrier"]
+func _generate_enemies(house: Dictionary, strength: float) -> Array[Gladiator]:
 	var result: Array[Gladiator] = []
-	for index in batch.size():
-		var enemy = batch[index]
-		enemy.id = "opp_%d_%d" % [_enemy_serial, index]
-		enemy.role = str(roles[index % roles.size()])
-		for stat_id in GladiatorScript.STAT_KEYS:
-			enemy.stats[stat_id] = clampi(int(enemy.get_stat(stat_id) * strength) + _rng.randi_range(-2, 3), 20, 96)
-		enemy.add_history("Entered the arena circuit.")
+	var roster: Array = house["roster"]
+	var multiplier := strength * float(house["strength"])
+	for index in HousesData.STARTER_COUNT:
+		var enemy := HousesData.make_fighter(roster[index], "opp_%d_%d" % [_enemy_serial, index])
+		for stat_id in Gladiator.STAT_KEYS:
+			enemy.stats[stat_id] = clampi(roundi(enemy.get_stat(stat_id) * multiplier), 5, 96)
+		enemy.add_history("Entered the arena circuit with %s." % house["name"])
 		result.append(enemy)
 	_enemy_serial += 1
 	return result

@@ -28,9 +28,12 @@ func reset_camp(seed_value: int = 0) -> void:
 	camp.seed_founding_roster(8)
 
 
-func start_new_campaign(house_name: String, budget_id: String, tier_id: String, seed_value: int = 0) -> void:
+func start_new_campaign(house_name: String, budget_id: String, tier_id: String, seed_value: int = 0) -> bool:
+	if not CampManagerScript.HousesData.is_available():
+		return false
 	camp = CampManagerScript.new(seed_value)
 	camp.start_campaign(house_name, budget_id, tier_id)
+	return true
 
 
 func save_slot(slot: String) -> Dictionary:

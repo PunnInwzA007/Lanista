@@ -205,7 +205,10 @@ func _on_start() -> void:
 		_status.add_theme_color_override("font_color", UI.WARNING)
 		return
 	_status.text = "Founding %s..." % house
-	GameState.start_new_campaign(house, _budget_id, _tier_id)
+	if not GameState.start_new_campaign(house, _budget_id, _tier_id):
+		_status.text = "The initial campaign database is missing or invalid."
+		_status.add_theme_color_override("font_color", UI.WARNING)
+		return
 	get_tree().change_scene_to_file("res://scenes/camp_screen.tscn")
 
 

@@ -5,7 +5,6 @@ const RegionsData := preload("res://data/regions.gd")
 const CampManagerScript := preload("res://scripts/camp_manager.gd")
 const Tips := preload("res://scripts/tooltips.gd")
 const FacilitiesData := preload("res://scripts/facilities.gd")
-const HousesData := preload("res://scripts/rival_houses.gd")
 const TacticsData := preload("res://scripts/tactics.gd")
 const TacticalData := preload("res://scripts/tactical_roles.gd")
 
@@ -209,36 +208,42 @@ func _switch_section(section_id: String) -> void:
 
 func _build_header() -> Control:
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 16)
+	header.name = "CampHeader"
+	header.add_theme_constant_override("separation", 14)
 	var brand := VBoxContainer.new()
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.add_theme_constant_override("separation", 0)
-	brand.add_child(UI.label(str(_camp.house_name).to_upper(), 24, UI.GOLD))
+	var house_title := UI.label(str(_camp.house_name).to_upper(), 24, UI.GOLD)
+	house_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	house_title.tooltip_text = _camp.house_name
+	brand.add_child(house_title)
 	brand.add_child(UI.label("LANISTA  /  LUDUS MANAGEMENT  /  CAMP & SCOUTING", 9, UI.MUTED))
 	header.add_child(brand)
+
+	var actions := HBoxContainer.new()
+	actions.name = "CampHeaderActions"
+	actions.add_theme_constant_override("separation", 7)
+	header.add_child(actions)
 	var save_menu := preload("res://scripts/campaign_slot_menu.gd").new()
 	save_menu.saving = true
 	save_menu.text = "SAVE CAMPAIGN"
-	save_menu.focus_mode = Control.FOCUS_ALL
+	save_menu.tooltip_text = "Choose a campaign save slot."
 	save_menu.slot_chosen.connect(_on_save_slot)
-	UI.style_secondary_button(save_menu)
-	header.add_child(save_menu)
+	UI.style_header_action(save_menu, true)
+	actions.add_child(save_menu)
 	var schedule := Button.new()
 	schedule.text = "SCHEDULE"
 	schedule.tooltip_text = "Open the calendar and circuit workspace."
-	schedule.custom_minimum_size = Vector2(92, 28)
-	schedule.focus_mode = Control.FOCUS_ALL
 	schedule.pressed.connect(_switch_section.bind("schedule"))
-	UI.style_secondary_button(schedule)
-	header.add_child(schedule)
+	UI.style_header_action(schedule)
+	actions.add_child(schedule)
 	var advance := Button.new()
 	advance.text = "ADVANCE DAY"
 	advance.tooltip_text = "Advance the calendar. No daily upkeep is charged."
-	advance.custom_minimum_size = Vector2(110, 28)
-	advance.focus_mode = Control.FOCUS_ALL
 	advance.pressed.connect(_on_advance_day)
-	UI.style_secondary_button(advance)
-	header.add_child(advance)
+	UI.style_header_action(advance)
+	actions.add_child(advance)
+
 	_roster_count_label = UI.label("4 FIGHTERS", 11, UI.MUTED)
 	_roster_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_roster_count_label)
@@ -586,6 +591,15 @@ func _build_handbook_section() -> Control:
 	var guide_pad := UI.padding(18, 14)
 	guide_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	guide_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var guide_column := VBoxContainer.new()
+	guide_column.add_theme_constant_override("separation", 8)
+	guide_pad.add_child(guide_column)
+	var factions := Button.new()
+	factions.text = "FACTIONS & REGIONS"
+	factions.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	factions.pressed.connect(_open_faction_directory)
+	UI.style_header_action(factions)
+	guide_column.add_child(factions)
 	var guide_text := RichTextLabel.new()
 	guide_text.bbcode_enabled = true
 	guide_text.fit_content = false
@@ -602,7 +616,7 @@ func _build_handbook_section() -> Control:
 			UI.WARNING.to_html(false), str(section[0]), str(section[1])
 		]
 	guide_text.text = guide_lines
-	guide_pad.add_child(guide_text)
+	guide_column.add_child(guide_text)
 	guide.add_child(guide_pad)
 	row.add_child(guide)
 	var memorial := UI.panel(UI.PANEL, UI.BORDER, 12)
@@ -619,6 +633,12 @@ func _build_handbook_section() -> Control:
 	memorial.add_child(memorial_pad)
 	row.add_child(memorial)
 	return row
+
+
+func _open_faction_directory() -> void:
+	var directory := preload("res://scripts/faction_directory.gd").new(_camp.rival_houses)
+	add_child(directory)
+	directory.popup_centered(Vector2i(620, 450))
 
 
 func _handbook_sections() -> Array:
@@ -1931,7 +1951,7 @@ func _open_circuit_popup() -> void:
 		var house_name := UI.label(str(row.get("name", "")), 10, Color(str(row.get("color", "#d3b16b"))) if not bool(row.get("is_player", false)) else UI.GOLD)
 		house_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not bool(row.get("is_player", false)):
-			var house := HousesData.get_house(str(row.get("id", "")))
+			var house: Dictionary = _camp.get_rival_house(str(row.get("id", "")))
 			house_name.tooltip_text = "%s — %s\n%s" % [
 				str(house.get("motto", "")),
 				str(house.get("home", "")),
