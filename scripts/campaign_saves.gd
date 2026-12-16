@@ -4,7 +4,7 @@ extends RefCounted
 const Snapshot := preload("res://scripts/campaign_snapshot.gd")
 const Camp := preload("res://scripts/camp_manager.gd")
 const FORMAT_VERSION := 1
-const GAME_VERSION := "0.2.0"
+const COMPATIBLE_GAME_VERSIONS := ["0.2.0", "0.2.1", "0.2.2"]
 const MAX_BYTES := 16 * 1024 * 1024
 
 var _directory: String
@@ -26,7 +26,7 @@ func save_slot(slot: String, camp: Camp) -> Dictionary:
 	var data := Snapshot.encode(camp)
 	var document := {
 		"format_version": FORMAT_VERSION,
-		"game_version": GAME_VERSION,
+		"game_version": ProjectSettings.get_setting("application/config/version"),
 		"saved_at": int(Time.get_unix_time_from_system()),
 		"campaign": data,
 	}
@@ -69,7 +69,7 @@ func load_slot(slot: String) -> Dictionary:
 	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
 		return _failure("The save file contains invalid JSON.")
 	var document: Dictionary = json.data
-	if document.get("format_version") != FORMAT_VERSION or document.get("game_version") != GAME_VERSION:
+	if document.get("format_version") != FORMAT_VERSION or document.get("game_version") not in COMPATIBLE_GAME_VERSIONS:
 		return _failure("This save uses an unsupported version.", ERR_UNAVAILABLE)
 	var saved_at: Variant = document.get("saved_at")
 	if not (saved_at is float or saved_at is int) or not is_finite(saved_at) or saved_at < 0 or saved_at > 253402300799 or saved_at != floor(saved_at):

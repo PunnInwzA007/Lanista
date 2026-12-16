@@ -53,11 +53,11 @@ const APPEARANCE := {
 }
 
 const InitialDatabase := preload("res://data/initial_database.gd")
-static var REGIONS := load_baseline(InitialDatabase.DIRECTORY.path_join("regions.json"))
+static var REGIONS := _load_baseline()
 
 
-static func load_baseline(path: String) -> Dictionary:
-	var rows: Variant = InitialDatabase.read(path, "regions")
+static func _load_baseline() -> Dictionary:
+	var rows: Variant = InitialDatabase.section("regions")
 	if not rows is Dictionary or rows.size() != REGION_ORDER.size():
 		return {}
 	for region_id in REGION_ORDER:

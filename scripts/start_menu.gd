@@ -39,7 +39,7 @@ func _build_ui() -> void:
 	var title := UI.label("LANISTA", 46, UI.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
-	var subtitle := UI.label("FOUND A LUDUS  /  A NEW CAMPAIGN  /  v0.2.0", 11, UI.MUTED)
+	var subtitle := UI.label("v%s" % ProjectSettings.get_setting("application/config/version"), 11, UI.MUTED)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(subtitle)
 	column.add_child(UI.divider())
@@ -51,7 +51,7 @@ func _build_ui() -> void:
 	content.add_child(_build_intro_panel())
 	content.add_child(_build_setup_panel())
 
-	_status = UI.label("Eight gladiators. Four starters. Four reserves. No daily upkeep.", 10, UI.MUTED)
+	_status = UI.label("", 10, UI.MUTED)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_status)
 
@@ -65,7 +65,9 @@ func _build_intro_panel() -> Control:
 	box.add_theme_constant_override("separation", 9)
 	pad.add_child(box)
 	box.add_child(UI.label("THE LUDUS", 20, UI.GOLD))
-	box.add_child(UI.label("You are the lanista. Buy the sand, feed the crowd, and turn eight fighters into a house worth fearing.", 11, UI.TEXT))
+	var introduction := UI.label("You are the lanista. Buy the sand, feed the crowd, and turn eight fighters into a house worth fearing.", 11, UI.TEXT)
+	introduction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(introduction)
 	box.add_child(UI.divider())
 	for line in [
 		"Eight founding gladiators, four starters and four reserves.",
@@ -105,37 +107,46 @@ func _build_setup_panel() -> Control:
 	_house_edit.text_changed.connect(func(_text): _update_preview())
 	box.add_child(_house_edit)
 
-	box.add_child(UI.label("STARTING TREASURY", 9, UI.MUTED))
+	var presets := HBoxContainer.new()
+	presets.add_theme_constant_override("separation", 10)
+	box.add_child(presets)
+	var budgets := VBoxContainer.new()
+	budgets.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	presets.add_child(budgets)
+	budgets.add_child(UI.label("STARTING TREASURY", 9, UI.MUTED))
 	var budget_group := ButtonGroup.new()
 	for budget_id in ["scavenger", "standard", "patron"]:
 		var data: Dictionary = CampManagerScript.BUDGET_PRESETS[budget_id]
 		var button := Button.new()
-		button.text = "%s  —  %dG  —  %s" % [str(data.get("name", budget_id)), int(data.get("gold", 0)), str(data.get("blurb", ""))]
+		button.text = "%s  —  %dG" % [data["name"], data["gold"]]
+		button.tooltip_text = data["blurb"]
 		button.toggle_mode = true
 		button.button_group = budget_group
 		button.custom_minimum_size = Vector2(0, 32)
 		button.focus_mode = Control.FOCUS_ALL
-		button.add_theme_font_size_override("font_size", 10)
 		button.pressed.connect(_select_budget.bind(budget_id))
 		UI.style_region_button(button)
 		_budget_buttons[budget_id] = button
-		box.add_child(button)
+		budgets.add_child(button)
 
-	box.add_child(UI.label("STARTING SQUAD", 9, UI.MUTED))
+	var tiers := VBoxContainer.new()
+	tiers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	presets.add_child(tiers)
+	tiers.add_child(UI.label("STARTING SQUAD", 9, UI.MUTED))
 	var tier_group := ButtonGroup.new()
 	for tier_id in ["rookies", "seasoned", "veterans"]:
 		var data: Dictionary = CampManagerScript.TIER_PRESETS[tier_id]
 		var button := Button.new()
-		button.text = "%s  —  %s" % [str(data.get("name", tier_id)), str(data.get("blurb", ""))]
+		button.text = data["name"]
+		button.tooltip_text = data["blurb"]
 		button.toggle_mode = true
 		button.button_group = tier_group
 		button.custom_minimum_size = Vector2(0, 32)
 		button.focus_mode = Control.FOCUS_ALL
-		button.add_theme_font_size_override("font_size", 10)
 		button.pressed.connect(_select_tier.bind(tier_id))
 		UI.style_region_button(button)
 		_tier_buttons[tier_id] = button
-		box.add_child(button)
+		tiers.add_child(button)
 
 	_preview = UI.label("", 9, UI.MUTED)
 	_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -148,19 +159,25 @@ func _build_setup_panel() -> Control:
 	start.pressed.connect(_on_start)
 	UI.style_primary_button(start)
 	box.add_child(start)
+	var actions := HBoxContainer.new()
+	actions.name = "StartMenuActions"
+	actions.add_theme_constant_override("separation", 8)
+	box.add_child(actions)
 	var load_menu := SlotMenu.new()
+	load_menu.name = "LoadCampaign"
 	load_menu.text = "LOAD CAMPAIGN"
-	load_menu.custom_minimum_size = Vector2(0, 30)
-	load_menu.focus_mode = Control.FOCUS_ALL
+	load_menu.tooltip_text = "Choose a saved campaign to continue."
+	load_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	load_menu.slot_chosen.connect(_on_load_slot)
-	UI.style_secondary_button(load_menu)
-	box.add_child(load_menu)
+	UI.style_header_action(load_menu, true)
+	load_menu.custom_minimum_size.y = 36
+	actions.add_child(load_menu)
 	var quit := Button.new()
 	quit.text = "QUIT"
-	quit.custom_minimum_size = Vector2(0, 30)
 	quit.pressed.connect(func(): get_tree().quit())
-	UI.style_secondary_button(quit)
-	box.add_child(quit)
+	UI.style_header_action(quit)
+	quit.custom_minimum_size = Vector2(100, 36)
+	actions.add_child(quit)
 	panel.add_child(pad)
 	return panel
 

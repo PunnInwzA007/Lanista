@@ -24,7 +24,7 @@ static func new_campaign_houses() -> Array:
 
 
 static func _load_baseline() -> Array:
-	var houses: Variant = InitialDatabase.read(InitialDatabase.DIRECTORY.path_join("rival_houses.json"), "houses")
+	var houses: Variant = InitialDatabase.section("houses")
 	return houses if valid_houses(houses) else []
 
 

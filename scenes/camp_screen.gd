@@ -129,7 +129,7 @@ func _build_ui() -> void:
 	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	footer.add_child(_status_label)
-	footer.add_child(UI.label("%s  /  LANISTA v0.2.0" % str(_camp.house_name).to_upper(), 9, UI.DIM))
+	footer.add_child(UI.label("%s  /  LANISTA v%s" % [str(_camp.house_name).to_upper(), ProjectSettings.get_setting("application/config/version")], 9, UI.DIM))
 	page.add_child(footer)
 
 
@@ -1093,6 +1093,40 @@ func _refresh_transfers() -> void:
 		_transfer_box.add_child(row)
 
 
+func _circuit_house_cell(row: Dictionary) -> Control:
+	var house_name := str(row["name"])
+	if row["is_player"]:
+		var label := UI.label(house_name, 10, UI.GOLD)
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		return label
+	var inspect := Button.new()
+	inspect.text = house_name + "  ›"
+	inspect.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	inspect.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	inspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspect.tooltip_text = "Inspect %s's squad and formation" % house_name
+	inspect.set_meta("rival_house_id", row["id"])
+	UI.style_header_action(inspect)
+	inspect.custom_minimum_size.y = 26
+	inspect.add_theme_font_size_override("font_size", 10)
+	inspect.add_theme_color_override("font_color", Color(row["color"]))
+	inspect.pressed.connect(_open_rival_inspector.bind(str(row["id"])))
+	return inspect
+
+
+func _open_rival_inspector(house_id: String) -> void:
+	var house: Dictionary = _camp.get_rival_house(house_id)
+	if house.is_empty():
+		return
+	if is_instance_valid(_circuit_popup):
+		_circuit_popup.hide()
+	var inspector := preload("res://scripts/rival_inspector.gd").new(house)
+	add_child(inspector)
+	inspector.popup_centered(Vector2i(930, 568))
+
+
 func _refresh_circuit_section() -> void:
 	if _circuit_box == null:
 		return
@@ -1104,7 +1138,7 @@ func _refresh_circuit_section() -> void:
 	for text in ["#", "HOUSE", "P", "W-L", "PTS", "RIV"]:
 		var label := UI.label(text, 8, UI.DIM)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if text == "HOUSE" else Control.SIZE_FILL
-		label.custom_minimum_size = Vector2(0, 0) if text == "HOUSE" else Vector2(34, 0)
+		label.custom_minimum_size = Vector2(0, 0) if text == "HOUSE" else Vector2(28 if text == "#" else 34, 0)
 		header.add_child(label)
 	_circuit_box.add_child(header)
 	for row in _camp.get_circuit_standings():
@@ -1113,9 +1147,7 @@ func _refresh_circuit_section() -> void:
 		var rank := UI.label("#%d" % int(row.get("rank", 0)), 8, UI.GOLD if bool(row.get("is_player", false)) else UI.MUTED)
 		rank.custom_minimum_size = Vector2(28, 0)
 		line.add_child(rank)
-		var house := UI.label(str(row.get("name", "")), 9, UI.GOLD if bool(row.get("is_player", false)) else Color(str(row.get("color", "#d3b16b"))))
-		house.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(house)
+		line.add_child(_circuit_house_cell(row))
 		for value in [str(row.get("played", 0)), "%d-%d" % [int(row.get("wins", 0)), int(row.get("losses", 0))], str(row.get("points", 0)), str(row.get("rivalry", 0))]:
 			var cell := UI.label(str(value), 8, UI.MUTED)
 			cell.custom_minimum_size = Vector2(34, 0)
@@ -1939,7 +1971,7 @@ func _open_circuit_popup() -> void:
 	for header_text in ["#", "HOUSE", "PLAYED", "W-L", "PTS", "RIVALRY"]:
 		var label := UI.label(header_text, 8, UI.DIM)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if header_text == "HOUSE" else Control.SIZE_FILL
-		label.custom_minimum_size = Vector2(0, 0) if header_text == "HOUSE" else Vector2(62, 0)
+		label.custom_minimum_size = Vector2(0, 0) if header_text == "HOUSE" else Vector2(30 if header_text == "#" else 62, 0)
 		header.add_child(label)
 	box.add_child(header)
 	for row in _camp.get_circuit_standings():
@@ -1948,16 +1980,7 @@ func _open_circuit_popup() -> void:
 		var rank := UI.label("#%d" % int(row.get("rank", 0)), 9, UI.GOLD if bool(row.get("is_player", false)) else UI.MUTED)
 		rank.custom_minimum_size = Vector2(30, 0)
 		line.add_child(rank)
-		var house_name := UI.label(str(row.get("name", "")), 10, Color(str(row.get("color", "#d3b16b"))) if not bool(row.get("is_player", false)) else UI.GOLD)
-		house_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if not bool(row.get("is_player", false)):
-			var house: Dictionary = _camp.get_rival_house(str(row.get("id", "")))
-			house_name.tooltip_text = "%s — %s\n%s" % [
-				str(house.get("motto", "")),
-				str(house.get("home", "")),
-				"Rivalry: %d" % int(row.get("rivalry", 0)),
-			]
-		line.add_child(house_name)
+		line.add_child(_circuit_house_cell(row))
 		var played := UI.label(str(row.get("played", 0)), 9, UI.MUTED)
 		played.custom_minimum_size = Vector2(62, 0)
 		line.add_child(played)

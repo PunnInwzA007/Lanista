@@ -1,5 +1,5 @@
 extends RefCounted
-## Explicit v1 JSON representation of a Lanista 0.2.0 campaign.
+## Explicit v1 JSON representation of a Lanista 0.2.x campaign.
 
 const Camp := preload("res://scripts/camp_manager.gd")
 const Regions := preload("res://data/regions.gd")

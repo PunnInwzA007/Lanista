@@ -1,20 +1,26 @@
 extends RefCounted
-## Read the versioned baseline documents without creating or changing user state.
+## Read the canonical baseline once per process without changing user state.
 
-const DIRECTORY := "res://data/initial"
+const PATH := "res://data/initial/initial_database.json"
 const FORMAT_VERSION := 1
 
+static var _document := _read_document()
 
-static func read(path: String, field: String) -> Variant:
-	var file := FileAccess.open(path, FileAccess.READ)
+
+static func section(field: String) -> Variant:
+	return _document.get(field)
+
+
+static func _read_document() -> Dictionary:
+	var file := FileAccess.open(PATH, FileAccess.READ)
 	if file == null:
-		return null
+		return {}
 	var parser := JSON.new()
 	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
-		return null
+		return {}
 	if parser.data.get("version") != FORMAT_VERSION:
-		return null
-	return parser.data.get(field)
+		return {}
+	return parser.data
 
 
 static func strings(value: Variant) -> bool:

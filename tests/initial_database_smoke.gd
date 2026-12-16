@@ -1,5 +1,6 @@
 extends SceneTree
 
+const InitialDatabase := preload("res://data/initial_database.gd")
 const Store := preload("res://scripts/campaign_saves.gd")
 const Snapshot := preload("res://scripts/campaign_snapshot.gd")
 const RegionsData := preload("res://data/regions.gd")
@@ -20,6 +21,12 @@ func _run() -> void:
 	_expect(state.start_new_campaign("Second House", "standard", "rookies", 8765), "found a second campaign")
 	var second: CampManager = state.camp
 	var baseline := HousesData.new_campaign_houses()
+	var installed := DirAccess.get_files_at("res://data/initial")
+	_expect(installed == PackedStringArray(["initial_database.json"]), "only the canonical baseline file is shipped")
+	var raw: Variant = JSON.parse_string(FileAccess.get_file_as_string(InitialDatabase.PATH))
+	_expect(raw is Dictionary and raw.get("version") == InitialDatabase.FORMAT_VERSION, "canonical envelope version")
+	if raw is Dictionary:
+		_expect(raw.get("houses") == baseline and raw.get("regions") == RegionsData.REGIONS, "both catalogs come from the canonical file")
 	_expect(baseline.size() == 8 and RegionsData.REGIONS.size() == 6, "eight houses and six regions from disk")
 	_expect(JSON.stringify(first.rival_houses) == JSON.stringify(second.rival_houses), "fixed rival baseline across seeds")
 	_expect(JSON.stringify(first.rival_houses) == JSON.stringify(baseline), "campaign starts from the file baseline")
@@ -146,6 +153,7 @@ func _check_save_compatibility(state: Node, camp: CampManager) -> void:
 	if not raw is Dictionary:
 		_expect(false, "read legacy fixture envelope")
 		return
+	raw["game_version"] = "0.2.0"
 	raw["campaign"].erase("rival_houses")
 	var file := FileAccess.open(_directory.path_join("legacy.json"), FileAccess.WRITE)
 	file.store_string(JSON.stringify(raw, "\t", false, true))

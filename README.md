@@ -2,7 +2,7 @@
 
 Lanista is a single-player ludus (gladiator school) management game built in Godot. You found a house, manage a roster through training, injuries, scouting, and transfers, then send four gladiators into round-based 4v4 auto-battles on an arena circuit.
 
-The project is at version **0.2.0**.
+The project is at version **0.2.2**.
 
 ## Gameplay
 
@@ -59,14 +59,11 @@ Saves preserve the roster, tactics, scout reports, transfers, calendar, circuit,
 
 ## Initial database
 
-The versioned JSON files in `data/initial/` are loaded when the game starts.
+The game reads `data/initial/initial_database.json` once per launch. Its `version` identifies the baseline schema. The `regions` map contains six regional identities, perks, and recruit pools. The `houses` array contains eight rival houses, each with a region, four starters, and a reserve. A fighter record holds a stable ID, five attributes, a tactical slot and role, and nine affinity scores. The opening transfer listings use four of these reserves. Later listings can contain newly generated fighters.
 
-- `regions.json` contains the six regional identities, scouting tendencies, perks and recruit generation pools.
-- `rival_houses.json` contains eight houses with stable IDs, home regions, four starters and a reserve per house. Each fighter has fixed attributes, an assigned slot and role, and nine affinity scores. The opening transfer listings use four of these reserves. Later listings can contain newly generated fighters.
+New campaigns copy the installed rival baseline. Existing saves that contain a baseline continue using their saved copy. Older v0.2.x slots without a stored baseline use the installed one for future rivals and keep any bout already prepared. To edit or replace the baseline, preserve region and house IDs for campaign continuity and restart the game. When exporting, include `data/initial/initial_database.json` in the export preset's non-resource file filter.
 
-New campaigns copy the installed rival baseline. Existing saves that contain a baseline continue using their saved copy. Older v0.2.0 slots use the installed baseline for future rivals and keep any bout already prepared. To edit or replace the baseline, preserve region and house IDs for campaign continuity and restart the game. When exporting, include `data/initial/*.json` in the export preset's non-resource file filter.
-
-In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad.
+In camp, open **Handbook & Memorial → Factions & Regions** to inspect regional perks, scouting tendencies, and associated houses, or select a house to see its identity and founding squad. In **Schedule & Circuit → Arena Circuit / Season Standings**, select a rival name to see its starters, reserves, stats, baseline condition, and opening 3×3 formation.
 
 ## Tests
 
@@ -82,6 +79,7 @@ godot --headless --path . --script res://tests/upgrade_ui_smoke.gd
 godot --headless --path . --script res://tests/responsive_check.gd
 godot --headless --path . --script res://tests/save_smoke.gd
 godot --headless --path . --script res://tests/initial_database_smoke.gd
+godot --headless --path . --script res://tests/load_inspect_smoke.gd
 ```
 
 | Script | Focus |
@@ -95,15 +93,16 @@ godot --headless --path . --script res://tests/initial_database_smoke.gd
 | `responsive_check.gd` | Window-size and screenshot probe |
 | `save_smoke.gd` | Campaign round trip, deterministic continuation, slot operations, invalid saves, and the save/load menus |
 | `initial_database_smoke.gd` | Fixed rivals, random player/scout generation, faction directory, legacy save compatibility, and header geometry |
+| `load_inspect_smoke.gd` | Load picker states, valid slot restoration, title geometry, and rival standings inspection |
 
-All nine scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
+All ten scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
 
 ## Project structure
 
 ```text
 project.godot              Godot project configuration and autoload
 data/
-  initial/                 Versioned region and rival house JSON
+  initial/initial_database.json  Canonical versioned baseline
   initial_database.gd      Versioned baseline file reader
   regions.gd               Regional catalog and appearance lookup
 scenes/
@@ -125,6 +124,7 @@ scripts/
   arena_conditions.gd      Arena modifiers
   rival_houses.gd          Rival baseline validation and fighter creation
   faction_directory.gd     Read-only handbook directory
+  rival_inspector.gd        Rival squad and formation view
   facilities.gd            Facility definitions and costs
   start_menu.gd            Campaign setup logic
   scout_test.gd            Standalone scouting bench logic
