@@ -93,6 +93,8 @@ func _expect(condition: bool, message: String) -> void:
 
 
 func _capture(label: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	await process_frame
 	var image := root.get_texture().get_image()
 	if image != null:

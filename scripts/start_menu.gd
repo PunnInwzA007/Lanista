@@ -5,6 +5,8 @@ extends Control
 const UI := preload("res://scripts/ui_kit.gd")
 const CampManagerScript := preload("res://scripts/camp_manager.gd")
 
+const SlotMenu := preload("res://scripts/campaign_slot_menu.gd")
+
 var _house_edit: LineEdit
 var _budget_id: String = "standard"
 var _tier_id: String = "rookies"
@@ -146,6 +148,13 @@ func _build_setup_panel() -> Control:
 	start.pressed.connect(_on_start)
 	UI.style_primary_button(start)
 	box.add_child(start)
+	var load_menu := SlotMenu.new()
+	load_menu.text = "LOAD CAMPAIGN"
+	load_menu.custom_minimum_size = Vector2(0, 30)
+	load_menu.focus_mode = Control.FOCUS_ALL
+	load_menu.slot_chosen.connect(_on_load_slot)
+	UI.style_secondary_button(load_menu)
+	box.add_child(load_menu)
 	var quit := Button.new()
 	quit.text = "QUIT"
 	quit.custom_minimum_size = Vector2(0, 30)
@@ -198,3 +207,12 @@ func _on_start() -> void:
 	_status.text = "Founding %s..." % house
 	GameState.start_new_campaign(house, _budget_id, _tier_id)
 	get_tree().change_scene_to_file("res://scenes/camp_screen.tscn")
+
+
+func _on_load_slot(slot: String) -> void:
+	var result := GameState.load_slot(slot)
+	if result["ok"]:
+		get_tree().change_scene_to_file("res://scenes/camp_screen.tscn")
+	else:
+		_status.text = result["message"]
+		_status.add_theme_color_override("font_color", UI.WARNING)

@@ -216,6 +216,13 @@ func _build_header() -> Control:
 	brand.add_child(UI.label(str(_camp.house_name).to_upper(), 24, UI.GOLD))
 	brand.add_child(UI.label("LANISTA  /  LUDUS MANAGEMENT  /  CAMP & SCOUTING", 9, UI.MUTED))
 	header.add_child(brand)
+	var save_menu := preload("res://scripts/campaign_slot_menu.gd").new()
+	save_menu.saving = true
+	save_menu.text = "SAVE CAMPAIGN"
+	save_menu.focus_mode = Control.FOCUS_ALL
+	save_menu.slot_chosen.connect(_on_save_slot)
+	UI.style_secondary_button(save_menu)
+	header.add_child(save_menu)
 	var schedule := Button.new()
 	schedule.text = "SCHEDULE"
 	schedule.tooltip_text = "Open the calendar and circuit workspace."
@@ -2290,3 +2297,23 @@ func _build_fatal(message: String) -> void:
 	padding.add_child(box)
 	panel.add_child(padding)
 	center.add_child(panel)
+
+
+func _on_save_slot(slot: String) -> void:
+	if not GameState.saves.has_slot(slot):
+		_save_to_slot(slot)
+		return
+	var confirmation := ConfirmationDialog.new()
+	confirmation.title = "Overwrite campaign"
+	confirmation.dialog_text = "Replace the campaign in slot %s?" % slot.trim_prefix("slot-")
+	confirmation.ok_button_text = "Overwrite"
+	confirmation.confirmed.connect(_save_to_slot.bind(slot))
+	confirmation.confirmed.connect(confirmation.queue_free)
+	confirmation.canceled.connect(confirmation.queue_free)
+	add_child(confirmation)
+	confirmation.popup_centered()
+
+
+func _save_to_slot(slot: String) -> void:
+	var result := GameState.save_slot(slot)
+	_set_status(result["message"], "success" if result["ok"] else "warning")

@@ -51,6 +51,8 @@ func _find_button(text: String) -> Button:
 
 
 func _capture(label: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var texture := root.get_texture()
 	if texture == null:
 		return

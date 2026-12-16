@@ -53,7 +53,9 @@ Alternatively, open `project.godot` in the Godot editor and press F5. The main s
 
 The interface is mouse-driven. Press **F11** to toggle fullscreen.
 
-Campaign progress is held in memory by the `GameState` autoload for the current session; there is no save/load system, so closing the game discards the campaign.
+Choose **Save Campaign** from the camp header to write to one of three slots. Occupied slots ask for confirmation before replacing the saved campaign. Choose **Load Campaign** on the title screen to see saved houses and campaign days. Save files are versioned JSON documents in `user://saves/`.
+
+Saves preserve the roster, tactics, scout reports, transfers, calendar, circuit, and tournament progress. A prepared bout resumes from its opening. If a fighter on a prepared card has since left the roster, the tournament remains open for a new lineup. Save and load are available outside the arena.
 
 ## Tests
 
@@ -67,6 +69,7 @@ godot --headless --path . --script res://tests/start_menu_smoke.gd
 godot --headless --path . --script res://tests/ui_smoke.gd
 godot --headless --path . --script res://tests/upgrade_ui_smoke.gd
 godot --headless --path . --script res://tests/responsive_check.gd
+godot --headless --path . --script res://tests/save_smoke.gd
 ```
 
 | Script | Focus |
@@ -77,9 +80,10 @@ godot --headless --path . --script res://tests/responsive_check.gd
 | `start_menu_smoke.gd` | Campaign setup flow and campaign bootstrap |
 | `ui_smoke.gd` | Camp sections, tactics grid and drop validation, scouting and transfer UI, match flow, summary overlay, and surrender |
 | `upgrade_ui_smoke.gd` | Manual EXP upgrade popup |
-| `responsive_check.gd` | Window-size and screenshot probe; run it windowed to exercise real resizing and capture images |
+| `responsive_check.gd` | Window-size and screenshot probe |
+| `save_smoke.gd` | Campaign round trip, deterministic continuation, slot operations, invalid saves, and the save/load menus |
 
-All seven scripts exited with status 0 under Godot 4.7.2 in headless mode. The responsive probe uses the dummy display in headless mode, so its window-size changes are not meaningful there.
+All eight scripts exit with status 0 under Godot 4.7.2 in headless mode. Run the responsive probe in a window to exercise real resizing and screenshots.
 
 ## Project structure
 
@@ -94,6 +98,9 @@ scenes/
   scout_test.tscn/.gd      Standalone Phase 1 scouting bench
 scripts/
   game_state.gd            Autoload holding the current campaign
+  campaign_saves.gd        Versioned JSON slot storage
+  campaign_snapshot.gd    Campaign state encoding and validation
+  campaign_slot_menu.gd   Shared camp and title-screen slot picker
   camp_manager.gd          Economy, roster, progression, calendar, transfers, and results
   combat_engine.gd         4v4 auto-battle simulation
   gladiator.gd             Gladiator data, stats, fatigue, injuries, and stars

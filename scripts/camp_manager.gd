@@ -362,16 +362,11 @@ func upgrade_scout() -> Dictionary:
 func _cap_scout_stars(fighter, cap: float) -> void:
 	var attempts := 0
 	while fighter.star_rating() > cap and attempts < 80:
-		var keys: Array = GladiatorScript.STAT_KEYS.duplicate()
-		keys.shuffle()
-		var reduced := false
-		for stat_id in keys:
-			if fighter.get_stat(str(stat_id)) > 20:
-				fighter.stats[str(stat_id)] = fighter.get_stat(str(stat_id)) - 1
-				reduced = true
-				break
-		if not reduced:
+		var eligible := GladiatorScript.STAT_KEYS.filter(func(stat): return fighter.get_stat(stat) > 20)
+		if eligible.is_empty():
 			break
+		var stat_id: String = eligible[_rng.randi_range(0, eligible.size() - 1)]
+		fighter.stats[stat_id] = fighter.get_stat(stat_id) - 1
 		attempts += 1
 	if fighter.star_rating() > cap:
 		fighter.traits.clear()
@@ -1411,6 +1406,8 @@ func resolve_match(combat_result: Dictionary) -> Dictionary:
 			injury_report.append("%s: %s (%d days)" % [str(fighter.name), injury_name, injury_days])
 			if _rng.randf() < 0.45:
 				fighter.scars.append("Arena scar")
+	# Live formation changes are applied to the shared gladiators by combat.
+	_sync_tactical_grid()
 	_apply_locker_room_aftermath(dead_fighters, won)
 
 	var summary := {
